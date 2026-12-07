@@ -1,0 +1,35 @@
+# 工程结构
+
+| 目录 | 职责 |
+| --- | --- |
+| Sources/FolderCore | 使用系统 UTType 判定图片和视频，浅层枚举和自然排序；校验改名目标 |
+| Sources/LumaView/App | AppKit 生命周期、Finder 打开事件、NSWindow、原生 NSToolbar、菜单及外观持久化 |
+| Sources/LumaView/Browser | 单窗口文件夹与选择状态、后台扫描和写操作、剪贴板、废纸篓及 Finder/预览集成 |
+| Sources/LumaView/Views | SwiftUI 画布区域、HSplitView 侧栏、LazyHStack 缩略图、状态栏及拖入入口 |
+| Sources/LumaView/Imaging | ImageIO 降采样、朝向和帧读取、预览/海报缓存、AppKit 画布及手势坐标换算 |
+| Sources/LumaView/Playback | AVPlayer 会话、观察者和查找定位、AVPlayerLayer 及播放控件 |
+| Sources/LumaView/Inspector | 文件属性、图片主图/XMP、视频多轨格式描述、分组和 JSON |
+| Tests | XCTest 测试和可重建的媒体样本 |
+| Packaging、Scripts | Finder 注册、应用图标、Release 构建与本地签名 |
+
+## 从 Finder 到首帧
+
+`application(_:open:)`、文件对话框和拖拽都会调用 `BrowserModel.open`。在后台确认是文件还是目录。直接打开文件时先发布该文件，目录枚举与自然排序随后补齐底栏；排序结果按 URL 保留当前选中项。切换文件夹会取消旧枚举，旧任务不会覆盖新窗口状态。完成初次枚举时不重新创建正在播放的视频。手动刷新时重新读取当前素材。
+
+主画布与缩略图各有独立的解码并发限制和 NSCache，按解码后字节数计入成本。相同请求共享待返回结果；画布优先于相邻文件预读。放大后延迟请求更高档位，减少连续缩放带来的重复工作。具体像素预算、GIF 和慢卷行为见[图片技术记录](ImageReferences.md)。
+
+选择视频时会新建或切换 AVPlayerItem。普通视频保持原轨道、首选变换和系统默认的逐帧 HDR 元数据处理。播放层不经过图片画布、Core Image 滤镜或软件转码。海报从 AVAssetImageGenerator 单独读取。退出播放时清理观察者、解绑 item 和 layer。这个设计使用 AVFoundation 的系统渲染能力，色彩和能耗仍取决于实际素材、系统和屏幕。[Apple 原生 HDR 播放](https://developer.apple.com/videos/play/wwdc2022/110565/?time=372) · [Dolby Vision 8.4 元数据](https://developer.apple.com/documentation/technotes/tn3145-hdr-video-metadata)
+
+信息面板由独立读取 actor 生成快照，先发布文件属性，再发布媒体字段。快速切换时旧请求通过任务取消与版本检查失效。面板隐藏时仍更新状态栏需要的信息。后续可给慢卷增加仅取基本信息的模式，展开面板时再加载完整报告。
+
+## 参考项目与取舍
+
+界面采用 Microsoft Photos 的单文件画布、底部连续缩略图和就近的元数据入口。窗口管理、标题栏、分隔条、文件对话框与菜单使用 macOS 原生控件。[Microsoft 对 Photos 缩略图栏的说明](https://support.microsoft.com/en-gb/windows/apps/photos/changes-in-the-new-photos-app)
+
+FlowVision 的文件系统扩展区分目录扫描与选中项处理，内存管理代码按目录记录最近访问次序。其数据模型还涵盖多种排序选项和目录状态。LumaView 只在内存中保留当前目录及有界媒体缓存，首版无需数据库。其 GPL 源码和 FFmpeg 依赖未纳入构建。[目录扫描](https://github.com/netdcy/FlowVision/blob/8fadf4358f28ab95f7f8a6d8e8ed643b22397616/FlowVision/Sources/ViewControllerExtension/FileSystem.swift#L36-L60) · [访问次序管理](https://github.com/netdcy/FlowVision/blob/8fadf4358f28ab95f7f8a6d8e8ed643b22397616/FlowVision/Sources/ViewControllerExtension/MemoryManagement.swift#L13-L35) · [数据模型](https://github.com/netdcy/FlowVision/blob/8fadf4358f28ab95f7f8a6d8e8ed643b22397616/FlowVision/Sources/Common/DataModel.swift)
+
+## 扩展顺序
+
+1. 先在 M4 对照 QuickTime 建立 SDR、HLG、Dolby Vision 和耗电基线。用实测判断是否需要更细的慢卷调度或磁盘预览缓存。
+2. 全景模式优先作为第二种视频显示视图，共用 VideoSession 的时钟、音量与进度。先验证 SDR 经纬图、接缝、极点和双目布局，再单独验收全景 HDR。具体投影数学与输入路径见[全景源码调研](VideoReferences.md)。
+3. 为超大扫描图增加瓦片或区域解码，再将画布中的比例、平移及旋转抽成可共享状态，即可扩展多图同步对比。写入式编辑建议从另存副本开始，专门测试 ICC、EXIF 方向和辅助图保留。

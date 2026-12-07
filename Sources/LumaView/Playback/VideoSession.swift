@@ -1,0 +1,189 @@
+import AVFoundation
+import Combine
+import Foundation
+
+/// Owns the playback timeline. Both a flat surface and a future panoramic
+/// surface can consume the same player, keeping transport and decoding intact.
+@MainActor
+final class VideoSession: ObservableObject {
+    let player = AVPlayer()
+    @Published private(set) var isReady = false
+    @Published private(set) var isPlaying = false
+    @Published private(set) var failure: String?
+    @Published private(set) var elapsed: Double = 0
+    @Published private(set) var duration: Double = 0
+    @Published private(set) var speed: Float = 1
+    @Published private(set) var volume: Float = 1
+    @Published private(set) var muted = false
+
+    private var itemObservation: NSKeyValueObservation?
+    private var timeControlObservation: NSKeyValueObservation?
+    private var timeObserver: Any?
+    private var endObserver: NSObjectProtocol?
+    private var failureObserver: NSObjectProtocol?
+    private var preparing: Task<Void, Never>?
+    private var loadingAsset: AVURLAsset?
+    private var generation: UInt64 = 0
+    private var reachedEnd = false
+
+    func open(_ url: URL) {
+        close()
+        let ticket = generation
+        let asset = AVURLAsset(url: url)
+        loadingAsset = asset
+        preparing = Task { [weak self] in
+            do {
+                let playable = try await asset.load(.isPlayable)
+                let tracks = try await asset.loadTracks(withMediaType: .video)
+                var hasPlayableVideo = false
+                for track in tracks {
+                    try Task.checkCancellation()
+                    if try await track.load(.isPlayable) {
+                        hasPlayableVideo = true
+                        break
+                    }
+                }
+                guard let self, !Task.isCancelled, self.generation == ticket else { return }
+                guard playable, hasPlayableVideo else {
+                    self.failure = "系统无法播放此文件的视频轨道。"
+                    return
+                }
+                self.install(AVPlayerItem(asset: asset), ticket: ticket)
+            } catch {
+                guard let self, !Task.isCancelled, self.generation == ticket else { return }
+                self.failure = error.localizedDescription
+            }
+        }
+    }
+
+    private func install(_ item: AVPlayerItem, ticket: UInt64) {
+        player.replaceCurrentItem(with: item)
+        itemObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            Task { @MainActor in
+                guard let self, self.generation == ticket else { return }
+                switch item.status {
+                case .readyToPlay:
+                    guard !self.isReady else { return }
+                    self.isReady = true
+                    self.updateDuration(item)
+                    self.player.defaultRate = self.speed
+                    self.player.play()
+                case .failed:
+                    self.reportFailure(item.error)
+                default: break
+                }
+            }
+        }
+        timeControlObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) {
+            [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, self.generation == ticket else { return }
+                self.isPlaying = self.player.timeControlStatus != .paused
+            }
+        }
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(value: 1, timescale: 4), queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.generation == ticket else { return }
+                let seconds = self.player.currentTime().seconds
+                if seconds.isFinite { self.elapsed = max(0, seconds) }
+                if self.duration <= 0 { self.updateDuration(item) }
+            }
+        }
+        let center = NotificationCenter.default
+        endObserver = center.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) {
+            [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.generation == ticket else { return }
+                self.reachedEnd = true
+            }
+        }
+        failureObserver = center.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) {
+            [weak self] notification in
+            let error = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+            Task { @MainActor in
+                guard let self, self.generation == ticket else { return }
+                self.reportFailure(error ?? item.error)
+            }
+        }
+    }
+
+    private func reportFailure(_ error: Error?) {
+        player.pause()
+        isReady = false
+        failure = error?.localizedDescription ?? "无法继续播放此视频。"
+    }
+
+    private func updateDuration(_ item: AVPlayerItem) {
+        let seconds = item.duration.seconds
+        if seconds.isFinite, seconds > 0 { duration = seconds }
+    }
+
+    func togglePlayback() {
+        guard isReady else { return }
+        if player.timeControlStatus != .paused {
+            player.pause()
+        } else {
+            if reachedEnd { seek(to: 0) }
+            player.play()
+        }
+    }
+
+    func seek(to seconds: Double) {
+        guard isReady, seconds.isFinite, duration > 0 else { return }
+        reachedEnd = false
+        elapsed = min(max(0, seconds), duration)
+        let time = CMTime(seconds: elapsed, preferredTimescale: 600)
+        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    func setSpeed(_ value: Float) {
+        speed = value
+        player.defaultRate = value
+        if player.timeControlStatus != .paused { player.rate = value }
+    }
+
+    func setVolume(_ value: Double) {
+        volume = Float(min(1, max(0, value)))
+        player.volume = volume
+        muted = false
+        player.isMuted = false
+    }
+
+    func toggleMute() {
+        if volume == 0 {
+            setVolume(0.5)
+            return
+        }
+        muted.toggle()
+        player.isMuted = muted
+    }
+
+    func close() {
+        generation &+= 1
+        preparing?.cancel()
+        preparing = nil
+        itemObservation?.invalidate()
+        itemObservation = nil
+        timeControlObservation?.invalidate()
+        timeControlObservation = nil
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
+        timeObserver = nil
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = nil
+        if let failureObserver { NotificationCenter.default.removeObserver(failureObserver) }
+        failureObserver = nil
+        player.pause()
+        player.currentItem?.cancelPendingSeeks()
+        player.replaceCurrentItem(with: nil)
+        loadingAsset?.cancelLoading()
+        loadingAsset = nil
+        isPlaying = false
+        isReady = false
+        reachedEnd = false
+        failure = nil
+        duration = 0
+        elapsed = 0
+    }
+}

@@ -1,0 +1,253 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class ImageControls: ObservableObject {
+    @Published fileprivate(set) var zoomPercent: Int?
+    fileprivate weak var canvas: RasterCanvasView?
+
+    func fit() { canvas?.fit() }
+    func actualSize() { canvas?.zoom(to: 1) }
+    func zoomIn() { canvas?.zoom(by: 1.25) }
+    func zoomOut() { canvas?.zoom(by: 0.8) }
+    func rotateClockwise() { canvas?.rotate() }
+}
+
+struct ImageCanvas: NSViewRepresentable {
+    let url: URL
+    let controls: ImageControls
+
+    func makeNSView(context: Context) -> RasterCanvasView { RasterCanvasView(frame: .zero) }
+
+    func updateNSView(_ view: RasterCanvasView, context: Context) {
+        controls.canvas = view
+        view.controls = controls
+        view.open(url)
+    }
+
+    static func dismantleNSView(_ view: RasterCanvasView, coordinator: ()) {
+        view.close()
+    }
+}
+
+final class RasterCanvasView: NSView {
+    weak var controls: ImageControls?
+    private let spinner = NSProgressIndicator()
+    private let message = NSTextField(labelWithString: "")
+    private var url: URL?
+    private var bitmap: CGImage?
+    private var original = CGSize.zero
+    private var turns = 0
+    private var fitted = true
+    private var fixedScale: CGFloat = 1
+    private var pan = CGPoint.zero
+    private var dragStart: CGPoint?
+    private var lastPublished: Int?
+    private var requestedEdge = 0
+    private var animated = false
+    private var loadTask: Task<Void, Never>?
+    private var animationTask: Task<Void, Never>?
+    private var detailTask: Task<Void, Never>?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
+        message.textColor = .secondaryLabelColor
+        message.alignment = .center
+        for child in [spinner as NSView, message as NSView] {
+            addSubview(child)
+            child.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                child.centerXAnchor.constraint(equalTo: centerXAnchor),
+                child.centerYAnchor.constraint(equalTo: centerYAnchor)
+            ])
+        }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    func open(_ newURL: URL) {
+        guard url != newURL else { return }
+        close()
+        url = newURL
+        turns = 0
+        fitted = true
+        pan = .zero
+        message.stringValue = ""
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.url == newURL, self.bitmap == nil, self.controls?.canvas === self else { return }
+            self.controls?.zoomPercent = nil
+        }
+        setAccessibilityLabel(newURL.lastPathComponent)
+        spinner.startAnimation(nil)
+        loadTask = Task { [weak self] in
+            let edge = ImagePipeline.previewEdge
+            let raster = await ImagePipeline.shared.image(newURL, edge: edge)
+            guard !Task.isCancelled, let self, self.url == newURL else { return }
+            self.spinner.stopAnimation(nil)
+            guard let raster, let first = raster.image else {
+                self.message.stringValue = "无法读取图片"
+                return
+            }
+            self.bitmap = first
+            self.original = raster.pixels
+            self.animated = raster.isAnimatedGIF
+            self.requestedEdge = edge
+            self.refresh()
+            if self.animated { self.animateGIF(newURL, edge: edge) }
+        }
+    }
+
+    func close() {
+        loadTask?.cancel()
+        animationTask?.cancel()
+        detailTask?.cancel()
+        url = nil
+        bitmap = nil
+        original = .zero
+        animated = false
+        dragStart = nil
+        lastPublished = nil
+        requestedEdge = 0
+        spinner.stopAnimation(nil)
+        needsDisplay = true
+    }
+
+    private func animateGIF(_ file: URL, edge: Int) {
+        let frames = GIFFrames(url: file, edge: edge)
+        animationTask = Task { [weak self] in
+            while !Task.isCancelled, let (image, delay) = await frames.next() {
+                guard !Task.isCancelled, self?.url == file else { return }
+                self?.bitmap = image
+                self?.needsDisplay = true
+                do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+                catch { return }
+            }
+        }
+    }
+
+    private var backing: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1 }
+    private var rotated: CGSize {
+        turns.isMultiple(of: 2) ? original : CGSize(width: original.height, height: original.width)
+    }
+    private var scale: CGFloat {
+        guard fitted, rotated.width > 0, rotated.height > 0 else { return fixedScale }
+        let x = bounds.width * backing / rotated.width
+        let y = bounds.height * backing / rotated.height
+        return max(0.000001, min(1, x, y))
+    }
+    private var center: CGPoint { CGPoint(x: bounds.midX, y: bounds.midY) }
+
+    func fit() {
+        fitted = true
+        pan = .zero
+        refresh()
+    }
+
+    func rotate() {
+        turns = (turns + 1) % 4
+        pan = .zero
+        refresh()
+    }
+
+    func zoom(by factor: CGFloat, around anchor: CGPoint? = nil) { zoom(to: scale * factor, around: anchor) }
+
+    func zoom(to target: CGFloat, around anchor: CGPoint? = nil) {
+        guard bitmap != nil else { return }
+        let old = scale
+        let p = anchor ?? center
+        let fitScale = min(bounds.width * backing / rotated.width, bounds.height * backing / rotated.height)
+        fixedScale = min(32, max(min(0.02, fitScale), target))
+        fitted = false
+        let ratio = fixedScale / old
+        pan.x = (pan.x + center.x - p.x) * ratio + p.x - center.x
+        pan.y = (pan.y + center.y - p.y) * ratio + p.y - center.y
+        refresh()
+    }
+
+    private func refresh() {
+        guard bitmap != nil else { return }
+        let factor = scale / backing
+        let x = max(0, (rotated.width * factor - bounds.width) / 2)
+        let y = max(0, (rotated.height * factor - bounds.height) / 2)
+        pan.x = min(x, max(-x, pan.x))
+        pan.y = min(y, max(-y, pan.y))
+        needsDisplay = true
+        let percent = Int((scale * 100).rounded())
+        if lastPublished != percent {
+            lastPublished = percent
+            // layout() can run inside a SwiftUI update transaction.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.lastPublished == percent, self.controls?.canvas === self else { return }
+                if self.controls?.zoomPercent != percent { self.controls?.zoomPercent = percent }
+            }
+        }
+        requestDetail()
+    }
+
+    private func requestDetail() {
+        guard !animated, let url else { return }
+        let sourceEdge = max(original.width, original.height)
+        let decodeCap = RasterDecoder.decodeEdge(for: original, requested: RasterDecoder.largestDisplayEdge)
+        let desired = min(CGFloat(decodeCap), sourceEdge * scale)
+        guard desired > CGFloat(requestedEdge) else { return }
+        let edge = [3072, 4096, 6144, 8192].first { CGFloat($0) >= desired } ?? 8192
+        requestedEdge = edge
+        detailTask?.cancel()
+        detailTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
+            let raster = await ImagePipeline.shared.image(url, edge: edge)
+            guard !Task.isCancelled, let self, self.url == url, let higher = raster?.image else { return }
+            self.bitmap = higher
+            self.needsDisplay = true
+        }
+    }
+
+    override func layout() { super.layout(); refresh() }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); refresh() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let bitmap, let context = NSGraphicsContext.current?.cgContext else { return }
+        let factor = scale / backing
+        let size = CGSize(width: original.width * factor, height: original.height * factor)
+        context.saveGState()
+        context.translateBy(x: center.x + pan.x, y: center.y + pan.y)
+        context.rotate(by: -CGFloat(turns) * .pi / 2)
+        context.interpolationQuality = .high
+        context.draw(bitmap, in: CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height))
+        context.restoreGState()
+    }
+
+    override func magnify(with event: NSEvent) {
+        zoom(by: max(0.1, 1 + event.magnification), around: convert(event.locationInWindow, from: nil))
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        let delta = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.012 : 0.15)
+        zoom(by: exp(min(1, max(-1, delta))), around: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if event.clickCount == 2 {
+            if fitted { zoom(to: 1, around: point) } else { fit() }
+        }
+        dragStart = point
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let previous = dragStart else { return }
+        pan.x += point.x - previous.x
+        pan.y += point.y - previous.y
+        dragStart = point
+        refresh()
+    }
+
+    override func mouseUp(with event: NSEvent) { dragStart = nil }
+}

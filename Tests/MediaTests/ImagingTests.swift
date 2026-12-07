@@ -1,0 +1,75 @@
+import CoreGraphics
+import Foundation
+import XCTest
+@testable import LumaView
+
+final class ImagingTests: XCTestCase {
+    // Two 4 × 2 GIF frames, 12 and 34 centiseconds, without a repetition extension.
+    private let gifBytes = "R0lGODlhBAACAIEAAP8AAAAAAAAAAAAAACH5BAAMAAAALAAAAAAEAAIAAAgHAAEIHCgwIAAh+QQBIgABACwAAAAABAACAIEAAP8AAAAAAAAAAAAIBwABCBwoMCAAOw=="
+
+    private func scratchFile() -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) } }
+        return url
+    }
+
+    func testImageIODisplayKeepsSourcePixelSizeAtReducedResolution() throws {
+        let url = scratchFile()
+        try MediaFixtures.portraitJPEG(at: url)
+        let raster = try XCTUnwrap(RasterDecoder.still(url, edge: 8))
+        XCTAssertEqual(raster.pixels, CGSize(width: 16, height: 32))
+        XCTAssertEqual(raster.image?.width, 4)
+        XCTAssertEqual(raster.image?.height, 8)
+        XCTAssertFalse(raster.isAnimatedGIF)
+    }
+
+    func testDecodeBudgetRespectsAreaAndLongEdge() {
+        let box = CGSize(width: 60_000, height: 60_000)
+        let edge = RasterDecoder.decodeEdge(for: box, requested: 64_000)
+        XCTAssertLessThanOrEqual(edge * edge, 32_000_000)
+        XCTAssertGreaterThan((edge + 1) * (edge + 1), 32_000_000)
+        let wide = CGSize(width: 80_000, height: 800)
+        XCTAssertEqual(RasterDecoder.decodeEdge(for: wide, requested: 80_000), 8192)
+        XCTAssertEqual(RasterDecoder.decodeEdge(for: wide, requested: 256), 256)
+    }
+
+    func testGIFFrameTimingAndEndOfPlayback() async throws {
+        let url = scratchFile()
+        try XCTUnwrap(Data(base64Encoded: gifBytes)).write(to: url)
+        let poster = try XCTUnwrap(RasterDecoder.still(url, edge: 256))
+        XCTAssertTrue(poster.isAnimatedGIF)
+        let frames = GIFFrames(url: url, edge: 2)
+        let first = await frames.next()
+        let second = await frames.next()
+        let end = await frames.next()
+        XCTAssertEqual(try XCTUnwrap(first).0.width, 2)
+        XCTAssertEqual(try XCTUnwrap(first).1, 0.12, accuracy: 0.005)
+        XCTAssertEqual(try XCTUnwrap(second).1, 0.34, accuracy: 0.005)
+        XCTAssertNil(end)
+    }
+
+    func testThumbnailReflectsReplacementAtSameURLAndHandlesCorruption() async throws {
+        let url = scratchFile()
+        try MediaFixtures.portraitJPEG(at: url)
+        let original = await ImagePipeline.shared.thumbnail(url, video: false)
+        XCTAssertEqual(original?.pixels, CGSize(width: 16, height: 32))
+        try XCTUnwrap(Data(base64Encoded: gifBytes)).write(to: url, options: .atomic)
+        let replaced = await ImagePipeline.shared.thumbnail(url, video: false)
+        XCTAssertEqual(replaced?.pixels, CGSize(width: 4, height: 2))
+        XCTAssertEqual(replaced?.isAnimatedGIF, true)
+        try Data("corrupt".utf8).write(to: url, options: .atomic)
+        let unreadable = await ImagePipeline.shared.thumbnail(url, video: false)
+        XCTAssertNil(unreadable)
+    }
+
+    func testConcurrentDisplayRequestsReuseTheSameBitmap() async throws {
+        let url = scratchFile()
+        try MediaFixtures.portraitJPEG(at: url)
+        async let left = ImagePipeline.shared.image(url, edge: 2048)
+        async let right = ImagePipeline.shared.image(url, edge: 2048)
+        let (first, second) = await (left, right)
+        let a = try XCTUnwrap(first?.image)
+        let b = try XCTUnwrap(second?.image)
+        XCTAssertTrue(a === b)
+    }
+}
