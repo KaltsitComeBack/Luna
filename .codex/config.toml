@@ -1,0 +1,4 @@
+# Xcode 27.2 rejects the shared MCP discovery handshake in the tested Codex build.
+# Track upstream https://github.com/openai/codex/issues/63627
+[features]
+mcp_connection_sharing = false

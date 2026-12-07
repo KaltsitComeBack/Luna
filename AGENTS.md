@@ -1,0 +1,40 @@
+# LumaView 接管指南
+
+## 产品和工作目录
+
+- LumaView 是面向 macOS 的本地图片与视频浏览器。从 Finder 打开单个文件后，继续浏览同层目录的媒体。文件保存在原处。
+- 正式开发目录为本仓库 PicView。外置盘的 `/Volumes/Lexae NM620/_Temp/26.12.7/1_初版` 是原始交付归档。初始 Git 提交 `fe068f5` 对应原版。
+- 现阶段沿用工程名 LumaView 和 Bundle ID `local.lumaview.viewer`。部署目标为 macOS 14，优先验证 Apple Silicon。实机基线为 MacBook Air M4、24 GB、macOS 27.2.1、Xcode 27.2、Swift 6.4.2、macOS SDK 27.2。包清单为 Swift tools 5.9，当前使用 Swift 5 语言模式。
+
+## 代码地图
+
+- `Sources/FolderCore` 用系统 UTI 识别文件类型，负责同层扫描、自然排序和改名校验。
+- `Sources/LumaView/App` 用 AppKit 管理应用、Finder 打开事件、窗口和菜单。 `Browser` 管理选择、目录状态和文件操作。 `Views` 用 SwiftUI 组合主画布、缩略图栏及状态栏。
+- `Imaging` 用 ImageIO 和 Core Graphics 解码、缩放和缓存。 `Playback` 用 AVFoundation 管理 AVPlayer 会话，普通视频由 AVPlayerLayer 显示。 `Inspector` 用 ImageIO、AVFoundation 和 Core Media 读取元数据并导出 JSON。
+- `Tests` 包含 XCTest 及合成媒体生成器。 `Packaging` 和 `Scripts/build-app.sh` 定义应用包结构和临时签名。 `.github/workflows/macos.yml` 定义 macOS CI。
+
+## 构建、运行和测试
+
+在仓库根目录使用完整 Xcode 的工具链。用 `xcode-select -p` 和 `xcodebuild -version` 核对当前选择。Xcode 可直接打开根目录的 `Package.swift`。
+
+需要 Apple Xcode MCP 时，在 Xcode 的 Settings → Intelligence 中启用 While Xcode is Open，打开 PicView 并按提示批准当前项目的访问。Codex 可用 `codex mcp add xcode -- /usr/bin/xcrun mcpbridge` 登记。如果工具列表未刷新，重新打开 PicView 的本地会话。项目级 `.codex/config.toml` 关闭连接共享，用于兼容当前 Codex 与 Xcode 27.2 的握手。升级客户端后，移除该设置前先验证 Xcode MCP 能正常列出和调用工具。终端构建和测试无需等待 MCP。
+
+```sh
+xcrun swift test
+bash Scripts/build-app.sh
+bash Scripts/run-app.sh
+codesign --verify --strict --verbose=2 dist/LumaView.app
+```
+
+Codex 的 Run 操作调用 `bash Scripts/run-app.sh`。脚本复用现有打包脚本，重启本仓库里的 `dist/LumaView.app`。在本机验证 Finder 打开事件时使用该应用包。测试媒体用临时目录或可恢复副本，重命名和废纸篓测试只对副本执行。
+
+原版在上述机型执行了 12 项 XCTest，其中 11 项通过。 `ImagingTests/testGIFFrameTimingAndEndOfPlayback` 预期无循环扩展的 GIF 在两帧后结束，本机实际取到了第三帧。修复前保留原断言和测试素材。 `BrowserModel.open` 还有跨并发边界传递 `URLResourceValues` 的 Swift 6 兼容警告。
+
+原版 Release 应用包已通过本机 ARM64 链接与临时签名验证。界面验证覆盖合成 JPEG 的方向与同层排序、图片和 SDR MOV 之间的切换、损坏文件提示，还覆盖外置盘照片和 Dolby Vision MOV 的系统打开事件。原片已检验进度、暂停、定位及 Dolby Vision 标签。实际 HDR 显示效果与带声音样片的音画同步需要专门验收。
+
+## 开发和交付
+
+1. 从需求提炼可复现的操作和验收条件，检查 Git 状态并保留现有工作。用小范围修改推进，独立提交，便于比较和回退。
+2. 优先使用 Apple 框架和现有模块。引入依赖或第三方源码前，核对实际收益、性能代价与分发许可。参考 `Docs/Architecture.md` 和 `THIRD_PARTY_NOTICES.md`。
+3. 执行相关 XCTest，构建并启动实际应用包。通过 Computer Use 查看窗口和操作控件，按 `Docs/Acceptance.md` 检查 Finder、图片切换、视频生命周期、信息面板和错误恢复。
+4. 报告应分别记录编译、测试、界面和手工验收结果。HDR、色彩、硬件解码、能耗、超大目录及 NAS 场景需用实机和各自素材验证。加入新功能之前，优先解决能稳定复现的基础问题。

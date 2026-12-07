@@ -1,0 +1,10 @@
+version = 1
+name = "LumaView"
+
+[setup]
+script = ""
+
+[[actions]]
+name = "Run"
+icon = "run"
+command = "/bin/bash Scripts/run-app.sh"
