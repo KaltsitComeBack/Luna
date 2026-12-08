@@ -68,7 +68,11 @@ enum LivePhotoArchive {
 }
 
 final class LivePhotoContents: Sendable {
-    static let root = FileManager.default.temporaryDirectory.appendingPathComponent("LumaView-LivePhotos", isDirectory: true)
+    static let root: URL = {
+        let directory = ProcessInfo.processInfo.environment["LUMAVIEW_LIVEPHOTO_SCRATCH_DIR"]
+            .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
+        return directory.appendingPathComponent("LumaView-LivePhotos", isDirectory: true)
+    }()
     let directory: URL
     let still: URL
     let motion: URL
