@@ -1,5 +1,9 @@
 # Luna
 
+<p align="center">
+  <img src="Packaging/Luna.icon/Assets/Artwork.png" alt="Luna 应用图标" width="160" />
+</p>
+
 Luna 是面向 Apple Silicon 的原生 macOS 本地图片与视频浏览器。从 Finder 打开一张照片或一段视频，即可在同一窗口浏览它所在文件夹的媒体。界面使用简体中文，包含贯穿标题区的主画布、可隐藏的左侧媒体栏、右侧详细信息和上下边缘浮层。文件始终保存在原位置。
 
 ## 在 Mac 上构建和安装
