@@ -20,7 +20,9 @@
 
 选择视频时会新建或切换 AVPlayerItem。普通视频保持原轨道、首选变换和系统默认的逐帧 HDR 元数据处理。播放层不经过图片画布、Core Image 滤镜或软件转码。海报从 AVAssetImageGenerator 单独读取。退出播放时清理观察者、解绑 item 和 layer。这个设计使用 AVFoundation 的系统渲染能力，色彩和能耗仍取决于实际素材、系统和屏幕。[Apple 原生 HDR 播放](https://developer.apple.com/videos/play/wwdc2022/110565/?time=372) · [Dolby Vision 8.4 元数据](https://developer.apple.com/documentation/technotes/tn3145-hdr-video-metadata)
 
-信息面板由独立读取 actor 生成快照，先发布文件属性，再发布媒体字段。快速切换时旧请求通过任务取消与版本检查失效。面板隐藏时仍更新状态栏需要的信息。后续可给慢卷增加仅取基本信息的模式，展开面板时再加载完整报告。
+全景模式由文件元数据或用户切换启动。静态图用 ImageIO 构建单张纹理。视频在现有 AVPlayerItem 接入 AVPlayerItemVideoOutput，DJI 使用原分辨率 10 位双平面，CVMetalTextureCache 将 IOSurface 映射成 Metal 纹理。Metal 三角形片元执行投影。新帧和交互驱动呈现，暂停或不可见时停显示链路，文件切换时解绑旧输出并清纹理。普通画布使用原来各自的显示路径。 [实现和上游调研](VideoReferences.md)
+
+信息面板由独立读取 actor 生成快照，先发布文件属性，再发布媒体字段。快速切换时旧请求通过任务取消与版本检查失效。面板隐藏时仍更新状态栏需要的信息。打开视频信息面板后才对符合条件的 HEVC 轨抽查压缩样本。识别动态 SEI 只说明素材带有该信号，显示依旧由原有 AVPlayerLayer 处理。
 
 ## 参考项目与取舍
 
@@ -30,6 +32,5 @@ FlowVision 的文件系统扩展区分目录扫描与选中项处理，内存管
 
 ## 扩展顺序
 
-1. 先在 M4 对照 QuickTime 建立 SDR、HLG、Dolby Vision 和耗电基线。用实测判断是否需要更细的慢卷调度或磁盘预览缓存。
-2. 全景模式优先作为第二种视频显示视图，共用 VideoSession 的时钟、音量与进度。先验证 SDR 经纬图、接缝、极点和双目布局，再单独验收全景 HDR。具体投影数学与输入路径见[全景源码调研](VideoReferences.md)。
-3. 为超大扫描图增加瓦片或区域解码，再将画布中的比例、平移及旋转抽成可共享状态，即可扩展多图同步对比。写入式编辑建议从另存副本开始，专门测试 ICC、EXIF 方向和辅助图保留。
+1. 继续扩展 HDR 色彩和全景格式的素材覆盖，用实测决定是否需要针对慢卷调整调度。现有基线、专项结果与测量方法见 [性能测试报告](Performance.md)。
+2. 为超大扫描图增加瓦片或区域解码，再将画布中的比例、平移及旋转抽成可共享状态，即可扩展多图同步对比。写入式编辑建议从另存副本开始，专门测试 ICC、EXIF 方向和辅助图保留。

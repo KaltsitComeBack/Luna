@@ -42,7 +42,8 @@ open "$HOME/Applications/LumaView.app"
 | 图片 | ImageIO 解码、EXIF 方向、分级预览、色彩配置随 CGImage 传递、Retina 像素缩放、GIF 逐帧播放 | JPEG、PNG、HEIC、WebP、TIFF、BMP、GIF 及 RAW 的可解码范围随系统而变。多页 TIFF 取主图，动画 WebP 取静态预览 |
 | 大文件 | 画布与缩略图独立队列，合并重复请求，相邻两张静态图片预加载；NAS 扫描在后台进行 | 单张静态显示最多 3200 万像素、长边最多 8192 像素；超过上限的图片可按原图尺寸缩放，极细节仍来自采样图。目录完整排序后才有前后导航 |
 | 视频 | AVFoundation、AVPlayer 与 AVPlayerLayer 直接连接，由系统选择解码路径；保留系统对 HDR/SDR 与逐帧元数据的处理 | 首版主力为系统可播的 MOV、MP4、M4V；扩展名相同的文件可能采用不同编码。无法播放时界面显示失败原因 |
-| 专业信息 | 文件、拍摄、GPS、EXIF/IPTC/XMP、各视音轨、编码与色彩标签，支持搜索、复制及 JSON | 有字段才显示。缺少 Dolby Vision 配置时只报告能读到的传递函数。静态 HDR 增益图表现、部分 RAW 和厂商标签需按样片核验 |
+| 360° 全景 | 全幅单目等距柱状照片和视频。元数据自动识别，也可从画布菜单切换。支持拖动、捏合或滚轮缩放和重置 | DJI 8K 经 AVFoundation 同一路播放会话输出到 Metal。普通视频继续走系统画面。 |
+| 专业信息 | 文件、拍摄、GPS、EXIF/IPTC/XMP、各视音轨、编码与色彩标签，支持搜索、复制及 JSON | 显示 SDR、PQ、HDR10、HLG、Dolby Vision。展开视频面板可抽查 HEVC，报告 CUVA HDR Vivid 或 HDR10+ 信号 |
 | 文件操作 | Finder 打开、复制、重命名、废纸篓、Finder 定位、外部编辑 | 单窗口；外部改名或覆盖后按 ⌘R。部分 NAS 卷没有可用废纸篓，操作失败时显示系统错误 |
 | 后续功能 | 播放时钟和显示视图独立，可为同一播放器增加全景投影输出 | 全景、内置裁剪/编辑写回、并排对比与同步缩放、逐帧视频截图、RAW 专用解码尚待开发 |
 
@@ -50,7 +51,7 @@ open "$HOME/Applications/LumaView.app"
 
 交付环境为 Windows。已用官方 Swift 6.1.2 前端按 Swift 5 语言模式解析应用、库及测试源码，SwiftPM 已成功求值包清单。两组可移植的生产逻辑也已编译运行，覆盖目录筛选、自然排序、改名校验和元数据报告的字段展开、截断与 JSON 编码。目录测试注入了固定的扩展名分类，Apple UTType 识别留待 Mac 测试。已检查 Info.plist、图标、脚本语法和源码归档。
 
-本次未在 macOS SDK 上完成整机应用的类型检查、链接、启动或 XCTest。HDR 颜色、实际亮度、硬件解码、功耗和 M4 实机流畅度均需在 Mac 上验证。
+应用包已在 MacBook Air M4 上构建并通过签名验证。实机兼容性、帧表现和待验收项目见 [媒体兼容性矩阵](Tests/MediaCompatibility.md) 与 [性能测试报告](Docs/Performance.md)。
 
 ```bash
 xcrun swift test
@@ -58,7 +59,7 @@ bash Scripts/build-app.sh
 open -a "$PWD/dist/LumaView.app" "/完整路径/iPhone原片.MOV"
 ```
 
-12 个 XCTest 用例覆盖目录筛选与自然排序、改名规则、图像方向、采样、GIF、缓存和视频生命周期。JPEG 和 SDR MOV 测试素材由测试程序生成。仓库附 macOS CI 工作流，推送到启用 Actions 的仓库后可构建并保存应用包。HDR 验收要另备真实 iPhone 杜比视界原片。
+27 个 XCTest 用例覆盖目录筛选与自然排序、改名规则、图像方向、采样、GIF、缓存和视频生命周期。JPEG 和 SDR MOV 测试素材由测试程序生成。仓库附 macOS CI 工作流，推送到启用 Actions 的仓库后可构建并保存应用包。HDR 验收要另备真实 iPhone 杜比视界原片。
 
 - [Mac 实机验收步骤与结果记录表](Docs/Acceptance.md)
 - [模块结构与技术选型](Docs/Architecture.md)

@@ -8,11 +8,15 @@
 
 ## 360 Player for Mac
 
-核对版本 `ceb0e190`，MIT 许可证，版权归 Walter Hsu。项目将 AVURLAsset 装入 AVPlayerItem，并把 AVPlayer 作为 SceneKit 材质的 diffuse 内容。固定的正交相机对准铺满画面的平面。片元着色器从屏幕位置计算观察方向，再反算经纬度，从等距柱状投影纹理中采样。片元计算支持普通透视到立体投影的平滑过渡，还能选择上下或左右双目布局的一眼。这个版本启用了连续重绘，关闭多重采样。[设置与投影](https://github.com/walush2023/360PlayerMac/blob/ceb0e190a4f19862f3d3ab383146aae914775a78/Sources/Player360.swift#L102-L191) · [播放链路](https://github.com/walush2023/360PlayerMac/blob/ceb0e190a4f19862f3d3ab383146aae914775a78/Sources/Player360.swift#L262-L326) · [许可证](https://github.com/walush2023/360PlayerMac/blob/ceb0e190a4f19862f3d3ab383146aae914775a78/LICENSE)
+已通读固定提交 `ceb0e190a4f19862f3d3ab383146aae914775a78` 的应用源码 `Sources/Player360.swift`（1637 行），并核对 Info.plist、构建脚本、CI 和 MIT 许可证。该提交构建的是 1.1.0。对照数据来自这份本机编译的 arm64 应用。 [固定版本源码](https://github.com/walush2023/360PlayerMac/blob/ceb0e190a4f19862f3d3ab383146aae914775a78/Sources/Player360.swift) · [许可证](Licenses/360PlayerMac.txt)
 
-鼠标拖动角速度随视场角和视图高度变化。水平方向环绕，垂直方向在两极附近限幅。滚轮和捏合调整视场角，宽视角时同时改变相机俯角和投影参数，产生“小行星”效果。这些代码展示了投影及交互实现，无法据此确定特定素材的硬解占用、功耗或 Dolby Vision 动态元数据在 SceneKit 材质路径上的呈现。[视角与输入处理](https://github.com/walush2023/360PlayerMac/blob/ceb0e190a4f19862f3d3ab383146aae914775a78/Sources/Player360.swift#L589-L642)
+- **解码和纹理。** 上游以 AVURLAsset 创建 AVPlayerItem，直接把 AVPlayer 交给 SceneKit diffuse 材质。解码、音频时钟和同步由 AVFoundation 管理。SceneKit 接收像素的内部路径在公开源码以外，源码不能给出色彩映射、零拷贝或硬件解码的独立证明。
+- **投影。** 正交相机面对覆盖画面的平面。SceneKit 片元修饰器先由屏幕坐标生成相机方向，再应用俯仰与偏航，通过 atan2 与 acos 得到经纬 UV。S 方向重复，T 方向钳位，禁用会破坏接缝的普通 mip 选择。上游还支持立体投影过渡与双目纹理的一眼显示。LumaView 复用其中的透视数学和视角控制，移植到 Metal 的全屏三角形。
+- **刷新和生命周期。** 上游让 SCNView 持续重绘，视频材质随 AVPlayer 更新，单一全屏平面可关闭 MSAA。切换时暂停旧播放器并清 KVO、时间和通知观察者。图片在后台用 ImageIO 解码，generation 抛弃过期结果。裁剪、帧步进、截图、输出和独立播放界面留在参考应用。
+- **LumaView 路径。** 同一 AVPlayerItem 同时提供 transport 和音频，仅在全景视图存活期间接入 AVPlayerItemVideoOutput。DJI 的 Rec.709 视频以原分辨率 10 位双平面送入 CVMetalTextureCache，由 IOSurface 映射成两个 Metal 纹理。Y′CbCr 转换和投影在同一片元阶段。其他视频使用 AVFoundation 的 BGRA 输出。macOS 14.0 起可用的视图显示链路检查新帧，常规播放在每次有新视频帧时才提交，静态图与暂停响应输入或定位时提交。窗口不可见时停止显示链路，离开全景时移除输出并清理视频纹理。
+- **框架取舍。** SceneKit 的 AVPlayer 材质便于复现上游且实机流畅，Apple 自 WWDC25 起将其转入维护。RealityKit 的实体、相机和材质管理适合多物体三维场景。本功能只需要一次经纬采样，原生 Metal 能直接规定帧提交和缓冲区寿命，同时保留上游投影数学。当前工程新增一个系统框架路径，无外部运行依赖。 [Apple SceneKit 与 RealityKit](https://developer.apple.com/videos/play/wwdc2025/288/) · [Apple AVPlayerItemVideoOutput](https://developer.apple.com/documentation/avfoundation/avplayeritemvideooutput)
 
-LumaView 首版提供平面播放。后续可在 `NativeVideoView` 内增加全景画面，将 `VideoSession.player` 传给新视图，保留现有时钟和控件；退出全景时解除材质绑定并停止连续重绘。应使用含接缝、地平线、极点标记和立体布局的样片验收投影，并单独验证 HDR 全景素材的输出。
+全景自动检测接受 GPano 等距柱状照片、Google Spherical Video V1 轨道 UUID 和单目全幅 Spherical Video V2 `sv3d/proj/equi`。2:1 是完整照片球面的条件之一，用户可通过全景菜单手动切换。HDR 全景的颜色单独验收。 [GPano 字段](https://developers.google.com/streetview/spherical-metadata) · [Spherical Video V1](https://github.com/google/spatial-media/blob/master/docs/spherical-video-rfc.md) · [Spherical Video V2](https://github.com/google/spatial-media/blob/master/docs/spherical-video-v2-rfc.md)
 
 ## MViewer
 
@@ -22,7 +26,7 @@ LumaView 首版提供平面播放。后续可在 `NativeVideoView` 内增加全�
 
 核对版本 `fa86fbeb`，BSD 2-Clause 许可证，署名 Sanxchep Sharma (Licasa) 和 Micasa contributors (macOS SwiftUI port)。ImageLoader 用 ImageIO 先读属性，再按显示尺寸解码；其动画加载器接受内存预算。MotionPhoto 把同名 Live Photo 视频与嵌入静态图的动态片段识别分开。若后续增加动态照片，应将图片与视频的关联放在文件识别层，交给播放器已有的资源生命周期处理。[图像读取](https://github.com/ImRIzo/micasa/blob/fa86fbeb97b27f19381dd26a284773f575b76ee7/Sources/Micasa/Imaging/ImageLoader.swift) · [动态照片](https://github.com/ImRIzo/micasa/blob/fa86fbeb97b27f19381dd26a284773f575b76ee7/Sources/Micasa/Media/MotionPhoto.swift) · [许可证](https://github.com/ImRIzo/micasa/blob/fa86fbeb97b27f19381dd26a284773f575b76ee7/LICENSE)
 
-上述三项均为设计研究，交付的播放器源码为独立实现，构建不依赖这些仓库。
+LumaView 的投影文件保留 360 Player for Mac 的署名。各参考仓库均无需在构建时下载。
 
 ## macOS 集成测试
 
