@@ -32,6 +32,8 @@ Codex 的 Run 操作调用 `bash Scripts/run-app.sh`。脚本复用现有打包�
 
 原版 Release 应用包已通过本机 ARM64 链接与临时签名验证。界面验证覆盖合成 JPEG 的方向与同层排序、图片和 SDR MOV 之间的切换、损坏文件提示，还覆盖外置盘照片和 Dolby Vision MOV 的系统打开事件。原片已检验进度、暂停、定位及 Dolby Vision 标签。实际 HDR 显示效果与带声音样片的音画同步需要专门验收。
 
+牵涉图片解码、元数据或视频播放时，同时参考 `Tests/MediaCompatibility.md` 的逐文件基线。合成兼容性用例随默认 XCTest 运行。设置 `LUMAVIEW_COMPATIBILITY_MEDIA_DIR` 可以启用本机真实素材的回归测试。
+
 ## 开发和交付
 
 1. 从需求提炼可复现的操作和验收条件，检查 Git 状态并保留现有工作。用小范围修改推进，独立提交，便于比较和回退。
