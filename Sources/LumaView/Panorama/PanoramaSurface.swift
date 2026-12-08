@@ -43,6 +43,7 @@ final class PanoramaCanvas: MTKView {
     private var frameRevision: UInt64 = 0
     private var reset = 0
     private var dirty = true
+    private var drawnSize = CGSize.zero
     private var firstFrameDeadline: CFTimeInterval?
     private var refreshDeadline: CFTimeInterval?
     private var frontFrame: PanoramaFrame?
@@ -228,8 +229,11 @@ final class PanoramaCanvas: MTKView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard visible, let renderer else { return }
+        let size = drawableSize
+        // SwiftUI can invalidate an unchanged Metal surface when it updates the surrounding controls.
+        guard visible, let renderer, dirty || size != drawnSize else { return }
         dirty = !renderer.draw(in: self, camera: camera, photo: photoTexture, frame: frontFrame)
+        if !dirty { drawnSize = size }
         if dirty, clock == nil {
             // A paused view normally needs one draw. Retry only when both slots were busy.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { [weak self] in
