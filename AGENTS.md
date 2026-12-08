@@ -1,10 +1,10 @@
-# LumaView 接管指南
+# Luna 接管指南
 
 ## 产品和工作目录
 
-- LumaView 是面向 macOS 的本地图片与视频浏览器。从 Finder 打开单个文件后，继续浏览同层目录的媒体。文件保存在原处。
+- Luna 是面向 macOS 的本地图片与视频浏览器。从 Finder 打开单个文件后，继续浏览同层目录的媒体。文件保存在原处。
 - 正式开发目录为本仓库 PicView。外置盘的 `/Volumes/Lexae NM620/_Temp/26.12.7/1_初版` 是原始交付归档。初始 Git 提交 `fe068f5` 对应原版。
-- 现阶段沿用工程名 LumaView 和 Bundle ID `local.lumaview.viewer`。部署目标为 macOS 26，优先验证 Apple Silicon。实机基线为 MacBook Air M4、24 GB、macOS 27.2.1、Xcode 27.2、Swift 6.4.2、macOS SDK 27.2。包清单为 Swift tools 5.9，当前使用 Swift 5 语言模式。
+- 应用显示名和应用包为 Luna，SwiftPM 目标名为 LumaView，Bundle ID 为 `local.lumaview.viewer`。部署目标为 macOS 26，优先验证 Apple Silicon。实机基线为 MacBook Air M4、24 GB、macOS 27.2.1、Xcode 27.2、Swift 6.4.2、macOS SDK 27.2。包清单为 Swift tools 5.9，当前使用 Swift 5 语言模式。
 
 ## 代码地图
 
@@ -25,10 +25,10 @@
 xcrun swift test
 bash Scripts/build-app.sh
 bash Scripts/run-app.sh
-codesign --verify --strict --verbose=2 dist/LumaView.app
+codesign --verify --strict --verbose=2 dist/Luna.app
 ```
 
-Codex 的 Run 操作调用 `bash Scripts/run-app.sh`。脚本复用现有打包脚本，重启本仓库里的 `dist/LumaView.app`。在本机验证 Finder 打开事件时使用该应用包。测试媒体用临时目录或可恢复副本，重命名和废纸篓测试只对副本执行。
+Codex 的 Run 操作调用 `bash Scripts/run-app.sh`。脚本复用现有打包脚本，重启本仓库里的 `dist/Luna.app`。在本机验证 Finder 打开事件时使用该应用包。测试媒体用临时目录或可恢复副本，重命名和废纸篓测试只对副本执行。
 
 原版的无循环扩展 GIF 曾在两帧后继续播放。修复提交 `15f3e08` 保留了原断言，并覆盖有限重复与无限循环。 `BrowserModel.open` 还有跨并发边界传递 `URLResourceValues` 的 Swift 6 兼容警告。
 

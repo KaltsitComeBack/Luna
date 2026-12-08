@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
-bundle="$root/dist/LumaView.app"
+bundle="$root/dist/Luna.app"
 executable="$bundle/Contents/MacOS/LumaView"
 
 # Keep the current viewer open if the new build fails.
@@ -18,7 +18,7 @@ while read -r pid path; do
             /bin/sleep 0.1
         done
         if kill -0 "$pid" 2>/dev/null; then
-            echo "LumaView did not exit. Close this checkout's viewer and run again." >&2
+            echo "Luna did not exit. Close this checkout's viewer and run again." >&2
             exit 1
         fi
     fi

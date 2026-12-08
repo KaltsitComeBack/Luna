@@ -66,7 +66,7 @@ V06 与可播的 V04 均为 HEVC Main 10、Level 5.1、4:2:0、3840 × 2160、�
 
 ```sh
 xcrun swift Scripts/performance-launch.swift "/path/on/external-drive/IMG_7188.jpg" \
-  "/path/to/stable/LumaView.app" "$PWD/dist/LumaView.app"
+  "/path/to/stable/LumaView.app" "$PWD/dist/Luna.app"
 ```
 
 同机复测 `top` 数据为单次 8 秒窗口，列顺序为平均进程 CPU / 结束物理内存。原片留在外置盘。JPEG 适应窗口后通过界面从 15% 放大到 19%。SDR 短片只有 3.3 秒，测量包括结束后的空闲时间。华为实况行测的是启动后静态状态，单次 CPU 数据含打开和解包余波。各行的差值可用于后续分组复测，样本量不足以认定常规性能回归或提升。

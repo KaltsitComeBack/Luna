@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 if [[ "$(uname -s)" != Darwin ]]; then
-    echo "LumaView requires macOS and its SDK." >&2
+    echo "Luna requires macOS and its SDK." >&2
     exit 1
 fi
 case "${1:-}" in
@@ -19,11 +19,11 @@ bin_dir="$(xcrun swift build -c release --show-bin-path)"
 mkdir -p dist
 staging="$(mktemp -d "$PWD/dist/.package.XXXXXX")"
 trap 'rm -rf "$staging"' EXIT
-bundle="$staging/LumaView.app"
+bundle="$staging/Luna.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 install -m 755 "$bin_dir/LumaView" "$bundle/Contents/MacOS/LumaView"
 install -m 644 Packaging/Info.plist "$bundle/Contents/Info.plist"
-install -m 644 Packaging/LumaView.icns "$bundle/Contents/Resources/LumaView.icns"
+install -m 644 Packaging/Luna.icns "$bundle/Contents/Resources/Luna.icns"
 install -m 644 THIRD_PARTY_NOTICES.md "$bundle/Contents/Resources/THIRD_PARTY_NOTICES.md"
 /usr/bin/ditto Docs "$bundle/Contents/Resources/Docs"
 /usr/bin/plutil -lint "$bundle/Contents/Info.plist"
@@ -34,7 +34,7 @@ publish() (
     parent="$1"
     mkdir -p "$parent"
     candidate="$(mktemp -d "$parent/.lumaview.XXXXXX")"
-    target="$parent/LumaView.app"
+    target="$parent/Luna.app"
     # Keep an existing bundle intact until its replacement has passed verification.
     /usr/bin/ditto "$bundle" "$candidate/new.app" || { rm -rf "$candidate"; exit 1; }
     /usr/bin/codesign --verify --strict "$candidate/new.app" || { rm -rf "$candidate"; exit 1; }
@@ -54,8 +54,8 @@ publish() (
     rm -rf "$candidate"
 )
 publish "$PWD/dist"
-echo "Built $PWD/dist/LumaView.app"
+echo "Built $PWD/dist/Luna.app"
 if $install_app; then
     publish "$HOME/Applications"
-    echo "Installed $HOME/Applications/LumaView.app"
+    echo "Installed $HOME/Applications/Luna.app"
 fi

@@ -11,9 +11,9 @@ sw_vers
 xcrun swift --version
 xcrun swift test
 bash Scripts/build-app.sh
-file dist/LumaView.app/Contents/MacOS/LumaView
-codesign --verify --strict --verbose=2 dist/LumaView.app
-open dist/LumaView.app
+file dist/Luna.app/Contents/MacOS/LumaView
+codesign --verify --strict --verbose=2 dist/Luna.app
+open dist/Luna.app
 ```
 
 预期是编译、链接、27 项 XCTest、签名检查均通过。其中 7 项读取外置盘原片，直接运行默认套件时会跳过。指定 `LUMAVIEW_COMPATIBILITY_MEDIA_DIR` 并用 `LUMAVIEW_LIVEPHOTO_SCRATCH_DIR` 指定外置盘独立的临时工作目录，可执行全部用例。M4 原生终端生成 arm64 主程序。Finder 能启动应用，⌘Q 后播放器无残留声音。若失败，保留首个编译错误或完整的失败测试名称。

@@ -4,6 +4,8 @@ import SwiftUI
 
 @main
 enum LumaViewApp {
+    static let displayName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Luna"
+
     @MainActor static func main() {
         let app = NSApplication.shared
         let delegate = ViewerDelegate()
@@ -137,7 +139,7 @@ final class ViewerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func syncWindow() {
-        window?.title = model.selected?.url.lastPathComponent ?? "LumaView"
+        window?.title = model.selected?.url.lastPathComponent ?? LumaViewApp.displayName
         window?.representedURL = model.selected?.url
     }
 

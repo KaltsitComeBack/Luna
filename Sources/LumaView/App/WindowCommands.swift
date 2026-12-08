@@ -89,11 +89,12 @@ extension ViewerDelegate: NSMenuItemValidation {
         func add(_ submenu: NSMenu) {
             bar.addItem(withTitle: submenu.title, action: nil, keyEquivalent: "").submenu = submenu
         }
-        let app = NSMenu(title: "LumaView")
-        app.addItem(withTitle: "关于 LumaView", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let name = LumaViewApp.displayName
+        let app = NSMenu(title: name)
+        app.addItem(withTitle: "关于 \(name)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "隐藏 LumaView", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        app.addItem(withTitle: "退出 LumaView", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: "隐藏 \(name)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "退出 \(name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         add(app)
         add(fileMenu())
         let edit = NSMenu(title: "编辑")

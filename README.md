@@ -1,6 +1,6 @@
-# LumaView
+# Luna
 
-LumaView 是面向 Apple Silicon 的原生 macOS 本地图片与视频浏览器。从 Finder 打开一张照片或一段视频，即可在同一窗口浏览它所在文件夹的媒体。界面使用简体中文，包含贯穿标题区的主画布、可隐藏的左侧媒体栏、右侧详细信息和上下边缘浮层。文件始终保存在原位置。
+Luna 是面向 Apple Silicon 的原生 macOS 本地图片与视频浏览器。从 Finder 打开一张照片或一段视频，即可在同一窗口浏览它所在文件夹的媒体。界面使用简体中文，包含贯穿标题区的主画布、可隐藏的左侧媒体栏、右侧详细信息和上下边缘浮层。文件始终保存在原位置。
 
 ## 在 Mac 上构建和安装
 
@@ -8,12 +8,12 @@ LumaView 是面向 Apple Silicon 的原生 macOS 本地图片与视频浏览器�
 
 ```bash
 bash Scripts/build-app.sh --install
-open "$HOME/Applications/LumaView.app"
+open "$HOME/Applications/Luna.app"
 ```
 
-脚本使用 Release 配置构建，组装文件类型声明和应用图标，进行本地 ad-hoc 签名并检查签名。生成的应用位于 `dist/LumaView.app`，`--install` 会另外安装到当前用户的「应用程序」文件夹。仅构建时省略该参数。脚本没有第三方包下载步骤。
+脚本使用 Release 配置构建，组装文件类型声明和应用图标，进行本地 ad-hoc 签名并检查签名。生成的应用位于 `dist/Luna.app`，`--install` 会另外安装到当前用户的「应用程序」文件夹。仅构建时省略该参数。脚本没有第三方包下载步骤。
 
-打开 Xcode 调试时，选择「File → Open」并选中 `Package.swift`，选择 LumaView 和 My Mac。也可用 `swift run LumaView "/完整路径/图片.heic"` 调试指定文件。测试 Finder 文件关联请使用脚本生成的应用包。在 Finder 的「打开方式」中选择 LumaView；若要让某类文件默认双击打开它，在「显示简介 → 打开方式」中选它并点「全部更改」。
+打开 Xcode 调试时，选择「File → Open」并选中 `Package.swift`，选择 LumaView 和 My Mac。也可用 `swift run LumaView "/完整路径/图片.heic"` 调试指定文件。测试 Finder 文件关联请使用脚本生成的应用包。在 Finder 的「打开方式」中选择 Luna。若要让某类文件默认双击打开它，在「显示简介 → 打开方式」中选 Luna 并点「全部更改」。
 
 ## 浏览与操作
 
@@ -57,7 +57,7 @@ open "$HOME/Applications/LumaView.app"
 ```bash
 xcrun swift test
 bash Scripts/build-app.sh
-open -a "$PWD/dist/LumaView.app" "/完整路径/iPhone原片.MOV"
+open -a "$PWD/dist/Luna.app" "/完整路径/iPhone原片.MOV"
 ```
 
 27 个 XCTest 用例覆盖目录筛选与自然排序、改名规则、图像方向、采样、GIF、缓存和视频生命周期。JPEG 和 SDR MOV 测试素材由测试程序生成。仓库附 macOS CI 工作流，推送到启用 Actions 的仓库后可构建并保存应用包。HDR 验收要另备真实 iPhone 杜比视界原片。
