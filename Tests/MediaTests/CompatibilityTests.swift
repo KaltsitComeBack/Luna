@@ -35,21 +35,29 @@ final class CompatibilityTests: XCTestCase {
     }
 
     func testGIFWithExplicitInfiniteLoopRestartsAfterLastFrame() async throws {
+        try await assertGIFLoop(repetitions: 0, expected: [0.12, 0.34, 0.12, 0.34, 0.12])
+    }
+
+    func testGIFWithOneExplicitRepeatStopsAfterTwoPasses() async throws {
+        try await assertGIFLoop(repetitions: 1, expected: [0.12, 0.34, 0.12, 0.34])
+    }
+
+    private func assertGIFLoop(repetitions: UInt8, expected: [Double]) async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
         defer { try? FileManager.default.removeItem(at: url) }
         var data = try XCTUnwrap(Data(base64Encoded:
             "R0lGODlhBAACAIEAAP8AAAAAAAAAAAAAACH5BAAMAAAALAAAAAAEAAIAAAgHAAEIHCgwIAAh+QQBIgABACwAAAAABAACAIEAAP8AAAAAAAAAAAAIBwABCBwoMCAAOw=="))
-        let applicationExtension = Data([0x21, 0xff, 0x0b]) + Data("NETSCAPE2.0".utf8) + Data([3, 1, 0, 0, 0])
+        let applicationExtension = Data([0x21, 0xff, 0x0b]) + Data("NETSCAPE2.0".utf8) + Data([3, 1, repetitions, 0, 0])
         data.insert(contentsOf: applicationExtension, at: 25)
         try data.write(to: url)
         let frames = GIFFrames(url: url, edge: 4)
-        var delays = [Double]()
-        for _ in 0..<5 {
+        for delay in expected {
             let frame = await frames.next()
-            delays.append(try XCTUnwrap(frame).1)
+            XCTAssertEqual(try XCTUnwrap(frame).1, delay, accuracy: 0.005)
         }
-        for (actual, expected) in zip(delays, [0.12, 0.34, 0.12, 0.34, 0.12]) {
-            XCTAssertEqual(actual, expected, accuracy: 0.005)
+        if repetitions != 0 {
+            let end = await frames.next()
+            XCTAssertNil(end)
         }
     }
 

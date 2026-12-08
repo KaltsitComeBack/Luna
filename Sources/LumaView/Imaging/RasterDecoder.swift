@@ -73,11 +73,9 @@ actor GIFFrames {
         guard !Task.isCancelled else { return nil }
         if source == nil {
             source = RasterDecoder.source(url)
-            if let source {
-                let props = CGImageSourceCopyProperties(source, nil) as? [CFString: Any]
-                let gif = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
-                // No loop extension means a single pass, zero repetitions in the extension means forever.
-                repetitions = gif?[kCGImagePropertyGIFLoopCount] as? Int ?? -1
+            if source != nil {
+                // ImageIO may report 1 even when the file has no loop extension.
+                repetitions = GIFLoopExtension.repetitions(in: url) ?? -1
             }
         }
         guard let source, nextIndex < CGImageSourceGetCount(source) else { return nil }
@@ -93,5 +91,50 @@ actor GIFFrames {
             if repetitions == 0 || passes <= repetitions { nextIndex = 0 }
         }
         return (image, min(655.35, delay >= 0.015 ? delay : 0.1))
+    }
+}
+
+private enum GIFLoopExtension {
+    static func repetitions(in url: URL) -> Int? {
+        guard let bytes = try? Data(contentsOf: url, options: .mappedIfSafe),
+              bytes.count >= 13, bytes.starts(with: "GIF".utf8) else { return nil }
+        func colorTableSize(_ flags: UInt8) -> Int {
+            flags & 0x80 == 0 ? 0 : 3 * (2 << Int(flags & 7))
+        }
+        var offset = 13 + colorTableSize(bytes[10])
+        func skipSubBlocks() -> Bool {
+            while offset < bytes.count {
+                let size = Int(bytes[offset])
+                offset += 1
+                if size == 0 { return true }
+                guard size <= bytes.count - offset else { return false }
+                offset += size
+            }
+            return false
+        }
+        while offset < bytes.count, !Task.isCancelled {
+            let marker = bytes[offset]
+            offset += 1
+            switch marker {
+            case 0x21:
+                guard offset < bytes.count else { return nil }
+                let label = bytes[offset]
+                offset += 1
+                if label == 0xff, bytes.count - offset >= 17, bytes[offset] == 11 {
+                    let id = bytes[(offset + 1)...(offset + 11)]
+                    if (id.elementsEqual("NETSCAPE2.0".utf8) || id.elementsEqual("ANIMEXTS1.0".utf8)),
+                       bytes[offset + 12] == 3, bytes[offset + 13] == 1, bytes[offset + 16] == 0 {
+                        return Int(bytes[offset + 14]) | Int(bytes[offset + 15]) << 8
+                    }
+                }
+            case 0x2c:
+                guard bytes.count - offset >= 10 else { return nil }
+                offset += 10 + colorTableSize(bytes[offset + 8])
+            default:
+                return nil
+            }
+            guard skipSubBlocks() else { return nil }
+        }
+        return nil
     }
 }
