@@ -1,0 +1,29 @@
+{
+  "fill" : {
+    "solid" : "extended-srgb:0.03500,0.06400,0.19300,1.00000"
+  },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name" : "Artwork.png",
+          "name" : "Moon and mountains",
+          "position" : {
+            "scale" : 0.83,
+            "translation-in-points" : [ 0, 0 ]
+          }
+        }
+      ],
+      "name" : "Luna artwork",
+      "shadow" : {
+        "kind" : "none",
+        "opacity" : 0
+      },
+      "specular" : false
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : [ "macOS" ]
+  }
+}

@@ -30,6 +30,8 @@ codesign --verify --strict --verbose=2 dist/Luna.app
 
 Codex 的 Run 操作调用 `bash Scripts/run-app.sh`。脚本复用现有打包脚本，重启本仓库里的 `dist/Luna.app`。在本机验证 Finder 打开事件时使用该应用包。测试媒体用临时目录或可恢复副本，重命名和废纸篓测试只对副本执行。
 
+安装正式试用版本时，使用 `bash Scripts/build-app.sh --install /Applications` 直接更新同一份应用。无需并存的测试应用包归档为 ZIP，避免出现在系统应用搜索里。图标源文件在 `Packaging/Luna.icon`，打包时由 Xcode 编译。
+
 原版的无循环扩展 GIF 曾在两帧后继续播放。修复提交 `15f3e08` 保留了原断言，并覆盖有限重复与无限循环。 `BrowserModel.open` 还有跨并发边界传递 `URLResourceValues` 的 Swift 6 兼容警告。
 
 原版 Release 应用包已通过本机 ARM64 链接与临时签名验证。界面验证覆盖合成 JPEG 的方向与同层排序、图片和 SDR MOV 之间的切换、损坏文件提示，还覆盖外置盘照片和 Dolby Vision MOV 的系统打开事件。原片已检验进度、暂停、定位及 Dolby Vision 标签。实际 HDR 显示效果与带声音样片的音画同步需要专门验收。

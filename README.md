@@ -11,7 +11,7 @@ bash Scripts/build-app.sh --install
 open "$HOME/Applications/Luna.app"
 ```
 
-脚本使用 Release 配置构建，组装文件类型声明和应用图标，进行本地 ad-hoc 签名并检查签名。生成的应用位于 `dist/Luna.app`，`--install` 会另外安装到当前用户的「应用程序」文件夹。仅构建时省略该参数。脚本没有第三方包下载步骤。
+脚本使用 Release 配置构建，用 Xcode 的 Icon Composer 资源生成原生图标，并进行本地 ad-hoc 签名。默认输出到 `dist/Luna.app`。使用 `--install` 时直接输出到当前用户的「应用程序」文件夹。需要更新系统「应用程序」里现有的 Luna 时，用 `bash Scripts/build-app.sh --install /Applications` 安装到同一位置。脚本没有第三方包下载步骤。
 
 打开 Xcode 调试时，选择「File → Open」并选中 `Package.swift`，选择 LumaView 和 My Mac。也可用 `swift run LumaView "/完整路径/图片.heic"` 调试指定文件。测试 Finder 文件关联请使用脚本生成的应用包。在 Finder 的「打开方式」中选择 Luna。若要让某类文件默认双击打开它，在「显示简介 → 打开方式」中选 Luna 并点「全部更改」。
 

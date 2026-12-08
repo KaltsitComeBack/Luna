@@ -6,10 +6,14 @@ if [[ "$(uname -s)" != Darwin ]]; then
     echo "Luna requires macOS and its SDK." >&2
     exit 1
 fi
-case "${1:-}" in
-    "") install_app=false ;;
-    --install) install_app=true ;;
-    *) echo "Usage: bash Scripts/build-app.sh [--install]" >&2; exit 2 ;;
+usage() {
+    echo "Usage: bash Scripts/build-app.sh [--install [applications-directory]]" >&2
+    exit 2
+}
+case "$#:${1:-}" in
+    0:) destination="$PWD/dist" ;;
+    1:--install|2:--install) destination="${2:-$HOME/Applications}" ;;
+    *) usage ;;
 esac
 
 export MACOSX_DEPLOYMENT_TARGET=26.0
@@ -23,7 +27,12 @@ bundle="$staging/Luna.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 install -m 755 "$bin_dir/LumaView" "$bundle/Contents/MacOS/LumaView"
 install -m 644 Packaging/Info.plist "$bundle/Contents/Info.plist"
-install -m 644 Packaging/Luna.icns "$bundle/Contents/Resources/Luna.icns"
+xcrun actool --platform macosx --target-device mac --minimum-deployment-target "$MACOSX_DEPLOYMENT_TARGET" \
+    --app-icon Luna --output-format human-readable-text \
+    --output-partial-info-plist "$staging/IconInfo.plist" \
+    --compile "$bundle/Contents/Resources" Packaging/Luna.icon
+test -s "$bundle/Contents/Resources/Assets.car"
+test -s "$bundle/Contents/Resources/Luna.icns"
 install -m 644 THIRD_PARTY_NOTICES.md "$bundle/Contents/Resources/THIRD_PARTY_NOTICES.md"
 /usr/bin/ditto Docs "$bundle/Contents/Resources/Docs"
 /usr/bin/plutil -lint "$bundle/Contents/Info.plist"
@@ -53,9 +62,5 @@ publish() (
     fi
     rm -rf "$candidate"
 )
-publish "$PWD/dist"
-echo "Built $PWD/dist/Luna.app"
-if $install_app; then
-    publish "$HOME/Applications"
-    echo "Installed $HOME/Applications/Luna.app"
-fi
+publish "$destination"
+echo "Packaged $destination/Luna.app"
