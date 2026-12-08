@@ -6,6 +6,28 @@
 
 Luna 是面向 Apple Silicon 的原生 macOS 本地图片与视频浏览器。从 Finder 打开一张照片或一段视频，即可在同一窗口浏览它所在文件夹的媒体。界面使用简体中文，包含贯穿标题区的主画布、可隐藏的左侧媒体栏、右侧详细信息和上下边缘浮层。文件始终保存在原位置。
 
+## 界面预览
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="Docs/Screenshots/main-toolbar.jpg" alt="Luna 主界面与顶部工具栏" width="300" />
+      <br />
+      主界面与顶部工具栏
+    </td>
+    <td align="center">
+      <img src="Docs/Screenshots/video-playback.jpg" alt="Luna 视频播放控制" width="300" />
+      <br />
+      视频播放控制
+    </td>
+    <td align="center">
+      <img src="Docs/Screenshots/live-text.jpg" alt="Luna Live Text 识别" width="300" />
+      <br />
+      Live Text 识别
+    </td>
+  </tr>
+</table>
+
 ## 在 Mac 上构建和安装
 
 需要 macOS 26 或更高版本、含 macOS 26 SDK 或更高版本的 Xcode。SwiftPM 包使用 Swift 5 语言模式。在 M4 Mac 上用原生终端执行即可构建 arm64 版本。在解压后的 `LumaView` 目录运行以下命令。
