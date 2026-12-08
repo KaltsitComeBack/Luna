@@ -167,12 +167,7 @@ struct HoverBar<Content: View>: View {
 }
 
 extension View {
-    @ViewBuilder func chromeGlass() -> some View {
-        if #available(macOS 26.0, *) {
-            glassEffect(.regular, in: .capsule)
-        } else {
-            background(.regularMaterial, in: Capsule())
-                .overlay { Capsule().strokeBorder(.primary.opacity(0.10)) }
-        }
+    func chromeGlass() -> some View {
+        glassEffect(.regular, in: .capsule)
     }
 }

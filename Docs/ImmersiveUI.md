@@ -5,7 +5,7 @@
 ## 实现范围
 
 - AppKit 使用带标题的 `fullSizeContentView`、透明标题栏、隐藏标题及 NSHostingController 安全区配置。系统负责原生窗口按钮、最小化和缩放。窗口空白顶部支持拖动。真正的全屏用系统 `toggleFullScreen`，macOS 按屏幕和摄像头安全区布置内容。全屏菜单栏与窗口按钮由系统控制，刘海两侧没有另建窗口。 [AppKit 内容视图](https://developer.apple.com/documentation/appkit/nswindow/stylemask-swift.struct/fullsizecontentview) · [NSScreen 安全区](https://developer.apple.com/documentation/appkit/nsscreen/safeareainsets)
-- 顶部 Liquid Glass 工具栏相对整个窗口居中。底部控件相对画布居中。两条边缘独立跟踪事件，离开后延迟 650 ms，拖动中不触发新浮层，拖动滑块时保持显示。浮层按需创建，隐藏时不改变底层画布布局。键盘入口为 ⌥⌘T / ⌥⌘B。macOS 14/15 使用系统材质。 [Apple Liquid Glass](https://developer.apple.com/documentation/swiftui/applying-liquid-glass-to-custom-views)
+- 顶部 Liquid Glass 工具栏相对整个窗口居中。底部控件相对画布居中。两条边缘独立跟踪事件，离开后延迟 650 ms，拖动中不触发新浮层，拖动滑块时保持显示。浮层按需创建，隐藏时不改变底层画布布局。键盘入口为 ⌥⌘T / ⌥⌘B。部署目标为 macOS 26。 [Apple Liquid Glass](https://developer.apple.com/documentation/swiftui/applying-liquid-glass-to-custom-views)
 - 左侧媒体栏使用纵向懒加载和原有异步缩略图缓存，宽度可调且能完全隐藏。右侧详情每次启动默认关闭，打开后按选中媒体读取报告。文件名、路径及复制和 Finder 定位集中在这里。全屏入口保留在原生窗口操作和系统菜单。
 - OCR 在显式启用后才运行。VisionKit 对静态画布生成原生文字选区，按当前图片显示区域定位。切换文件、旋转或播放实况时撤下结果。不支持交互式 VisionKit 的系统设备可用 Vision 获取可选文本。 [Apple VisionKit 自定义图像选区](https://developer.apple.com/documentation/visionkit/imageanalysisoverlayviewdelegate)
 
@@ -19,7 +19,7 @@
 | OCR | 合成文字图上用 VisionKit 双击选中字词后复制，搜索框粘贴结果为 `LUMA-2048`。切换图片取消旧识别任务。 |
 | 两种外观 | 浅色和深色均有实机截图，应用恢复跟随系统。 |
 | 自动化 | 默认 XCTest 执行 27 项，其中 7 项按设计等待外接盘。指定外接盘素材后 27 项全部通过。 |
-| 构建 | arm64 Release 通过本地严格签名，部署目标 macOS 14。macOS 14/15 样式回退经可用性检查，实机截图来自 macOS 27。 |
+| 构建 | arm64 Release 通过本地严格签名，部署目标 macOS 26，实机截图来自 macOS 27。 |
 
 提供默认浏览、顶部工具栏、底部播放、右栏文件操作、左右侧栏、原生全屏、OCR 及深色外观截图。截图使用临时生成的独立测试媒体。真实测试原片直接从外接硬盘读取。
 

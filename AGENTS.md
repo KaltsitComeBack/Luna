@@ -4,7 +4,7 @@
 
 - LumaView 是面向 macOS 的本地图片与视频浏览器。从 Finder 打开单个文件后，继续浏览同层目录的媒体。文件保存在原处。
 - 正式开发目录为本仓库 PicView。外置盘的 `/Volumes/Lexae NM620/_Temp/26.12.7/1_初版` 是原始交付归档。初始 Git 提交 `fe068f5` 对应原版。
-- 现阶段沿用工程名 LumaView 和 Bundle ID `local.lumaview.viewer`。部署目标为 macOS 14，优先验证 Apple Silicon。实机基线为 MacBook Air M4、24 GB、macOS 27.2.1、Xcode 27.2、Swift 6.4.2、macOS SDK 27.2。包清单为 Swift tools 5.9，当前使用 Swift 5 语言模式。
+- 现阶段沿用工程名 LumaView 和 Bundle ID `local.lumaview.viewer`。部署目标为 macOS 26，优先验证 Apple Silicon。实机基线为 MacBook Air M4、24 GB、macOS 27.2.1、Xcode 27.2、Swift 6.4.2、macOS SDK 27.2。包清单为 Swift tools 5.9，当前使用 Swift 5 语言模式。
 
 ## 代码地图
 
@@ -34,7 +34,7 @@ Codex 的 Run 操作调用 `bash Scripts/run-app.sh`。脚本复用现有打包�
 
 原版 Release 应用包已通过本机 ARM64 链接与临时签名验证。界面验证覆盖合成 JPEG 的方向与同层排序、图片和 SDR MOV 之间的切换、损坏文件提示，还覆盖外置盘照片和 Dolby Vision MOV 的系统打开事件。原片已检验进度、暂停、定位及 Dolby Vision 标签。实际 HDR 显示效果与带声音样片的音画同步需要专门验收。
 
-专项开发的稳定起点为 `5e7b306`（22 项）。性能测试记录和重复执行方案见 [Docs/Performance.md](Docs/Performance.md)。沉浸式 UI 专项以 `dffc1a0` 为基线，实机记录见 [Docs/ImmersiveUI.md](Docs/ImmersiveUI.md)。外置盘原片原地读取。实况原片验收以 `LUMAVIEW_LIVEPHOTO_SCRATCH_DIR` 指向外置盘上的独立工作目录，测试结束后清理。本机构建和样本统计可保存在仓库忽略目录。
+专项开发的稳定起点为 `5e7b306`（22 项）。性能测试记录和重复执行方案见 [Docs/Performance.md](Docs/Performance.md)。沉浸式 UI 专项以 `dffc1a0` 为基线，实机记录见 [Docs/ImmersiveUI.md](Docs/ImmersiveUI.md)。外置盘原片原地读取。实况原片验收以 `LUMAVIEW_LIVEPHOTO_SCRATCH_DIR` 指向外置盘上的独立工作目录，测试结束后清理。构建和样本统计放在仓库忽略的 `.build`。本机若将该目录链接到外接盘，构建前需要挂载该盘。
 
 牵涉图片解码、元数据或视频播放时，同时参考 `Tests/MediaCompatibility.md` 的逐文件基线。合成兼容性用例随默认 XCTest 运行。设置 `LUMAVIEW_COMPATIBILITY_MEDIA_DIR` 可以启用本机真实素材的回归测试。
 

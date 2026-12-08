@@ -35,16 +35,12 @@ struct LivePhotoView: View {
         }
     }
 
-    @ViewBuilder private var liveButton: some View {
-        let button = Button { session.playOnce() } label: {
+    private var liveButton: some View {
+        Button { session.playOnce() } label: {
             Label("实况", systemImage: session.showingMotion ? "livephoto.play" : "livephoto")
         }
         .accessibilityValue(session.showingMotion ? "播放中" : "静态照片")
         .help("播放一次。按住空格播放，松开显示静态照片。")
-        if #available(macOS 26.0, *) {
-            button.buttonStyle(.glass)
-        } else {
-            button.buttonStyle(.bordered).background(.regularMaterial, in: Capsule())
-        }
+        .buttonStyle(.glass)
     }
 }

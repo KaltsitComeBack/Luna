@@ -12,7 +12,7 @@ case "${1:-}" in
     *) echo "Usage: bash Scripts/build-app.sh [--install]" >&2; exit 2 ;;
 esac
 
-export MACOSX_DEPLOYMENT_TARGET=14.0
+export MACOSX_DEPLOYMENT_TARGET=26.0
 xcrun --sdk macosx --show-sdk-path >/dev/null
 xcrun swift build -c release --product LumaView
 bin_dir="$(xcrun swift build -c release --show-bin-path)"
