@@ -7,6 +7,12 @@ private struct RasterRequest: Hashable {
     var video = false
 
     func decode() async -> MediaRaster? {
+        if url.pathExtension.lowercased() == "livp" {
+            return autoreleasepool {
+                guard let source = try? LivePhotoArchive.thumbnailSource(url) else { return nil }
+                return RasterDecoder.still(source, edge: edge)
+            }
+        }
         guard video else { return autoreleasepool { RasterDecoder.still(url, edge: edge) } }
         let asset = AVURLAsset(url: url)
         let generator = AVAssetImageGenerator(asset: asset)

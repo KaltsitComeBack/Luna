@@ -38,7 +38,12 @@ enum RasterDecoder {
     }
 
     static func still(_ url: URL, edge: Int) -> MediaRaster? {
-        guard let source = source(url), CGImageSourceGetCount(source) > 0 else { return nil }
+        guard let source = source(url) else { return nil }
+        return still(source, edge: edge)
+    }
+
+    static func still(_ source: CGImageSource, edge: Int) -> MediaRaster? {
+        guard CGImageSourceGetCount(source) > 0 else { return nil }
         let index = CGImageSourceGetPrimaryImageIndex(source)
         let props = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
         var width = CGFloat((props?[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0)

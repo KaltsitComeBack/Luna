@@ -16,6 +16,7 @@ final class BrowserModel: ObservableObject {
         didSet { UserDefaults.standard.set(showingInfo, forKey: "inspector") }
     }
     let images = ImageControls()
+    let livePhoto = LivePhotoSession()
     var selected: MediaFile? { files.indices.contains(index) ? files[index] : nil }
     var previousAvailable: Bool { index > 0 }
     var nextAvailable: Bool { index + 1 < files.count }
@@ -27,7 +28,8 @@ final class BrowserModel: ObservableObject {
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.image, .movie, .video, .folder]
+        panel.allowedContentTypes = [.image, .movie, .video, .folder,
+            UTType(importedAs: "local.lumaview.livp"), UTType(filenameExtension: "livp")].compactMap { $0 }
         panel.prompt = "打开"
         panel.begin { [weak self] result in
             if result == .OK, let url = panel.url { self?.open(url) }
@@ -62,6 +64,7 @@ final class BrowserModel: ObservableObject {
                     else { files = [initial]; index = 0 }
                 }
                 folder = directory
+                updateLivePhoto()
                 let worker = Task.detached(priority: .userInitiated) { try MediaFolder.contents(of: directory) }
                 let entries = try await withTaskCancellationHandler {
                     try await worker.value
@@ -75,6 +78,7 @@ final class BrowserModel: ObservableObject {
                 let anchor = preferred ?? selected?.url
                 files = listing
                 index = listing.firstIndex { $0.url == anchor } ?? min(max(fallback, 0), max(0, listing.count - 1))
+                updateLivePhoto()
                 preload()
             } catch {
                 if generation == ticket && !Task.isCancelled { errorMessage = error.localizedDescription }
@@ -84,6 +88,7 @@ final class BrowserModel: ObservableObject {
 
     func refresh() {
         guard let folder else { return }
+        livePhoto.select(nil)
         revision &+= 1
         open(folder, fallback: index)
     }
@@ -91,12 +96,17 @@ final class BrowserModel: ObservableObject {
     func select(_ position: Int) {
         guard files.indices.contains(position), index != position else { return }
         index = position
+        updateLivePhoto()
         preload()
+    }
+
+    private func updateLivePhoto() {
+        livePhoto.select(selected?.isLivePhoto == true ? selected?.url : nil)
     }
 
     private func preload() {
         let neighbors = [index + 1, index - 1].compactMap { position -> URL? in
-            guard files.indices.contains(position), !files[position].isVideo else { return nil }
+            guard files.indices.contains(position), files[position].kind == .image else { return nil }
             return files[position].url
         }
         ImagePipeline.shared.preload(neighbors)
@@ -115,7 +125,7 @@ final class BrowserModel: ObservableObject {
     }
 
     func editInPreview() {
-        guard let item = selected, !item.isVideo,
+        guard let item = selected, item.kind == .image,
               let editor = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Preview") else { return }
         NSWorkspace.shared.open([item.url], withApplicationAt: editor, configuration: .init()) { [weak self] _, error in
             if let error { Task { @MainActor in self?.errorMessage = error.localizedDescription } }

@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import SwiftUI
 
 @MainActor
@@ -16,6 +17,8 @@ final class ImageControls: ObservableObject {
 struct ImageCanvas: NSViewRepresentable {
     let url: URL
     let controls: ImageControls
+    var motionPlayer: AVPlayer?
+    var accessibilityName: String?
 
     func makeNSView(context: Context) -> RasterCanvasView { RasterCanvasView(frame: .zero) }
 
@@ -23,6 +26,8 @@ struct ImageCanvas: NSViewRepresentable {
         controls.canvas = view
         view.controls = controls
         view.open(url)
+        if let accessibilityName { view.setAccessibilityLabel(accessibilityName) }
+        view.setMotionPlayer(motionPlayer)
     }
 
     static func dismantleNSView(_ view: RasterCanvasView, coordinator: ()) {
@@ -48,6 +53,8 @@ final class RasterCanvasView: NSView {
     private var loadTask: Task<Void, Never>?
     private var animationTask: Task<Void, Never>?
     private var detailTask: Task<Void, Never>?
+    private var motionLayer: AVPlayerLayer?
+    private var motionObservation: NSKeyValueObservation?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -103,6 +110,7 @@ final class RasterCanvasView: NSView {
     }
 
     func close() {
+        setMotionPlayer(nil)
         loadTask?.cancel()
         animationTask?.cancel()
         detailTask?.cancel()
@@ -115,6 +123,47 @@ final class RasterCanvasView: NSView {
         requestedEdge = 0
         spinner.stopAnimation(nil)
         needsDisplay = true
+    }
+
+    func setMotionPlayer(_ player: AVPlayer?) {
+        if motionLayer?.player === player { return }
+        motionObservation?.invalidate()
+        motionObservation = nil
+        motionLayer?.player = nil
+        motionLayer?.removeFromSuperlayer()
+        motionLayer = nil
+        guard let player else { return }
+
+        wantsLayer = true
+        layer?.masksToBounds = true
+        let surface = AVPlayerLayer(player: player)
+        surface.opacity = 0
+        surface.videoGravity = .resizeAspectFill
+        surface.masksToBounds = true
+        layer?.addSublayer(surface)
+        motionLayer = surface
+        updateMotionGeometry()
+        motionObservation = surface.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] surface, _ in
+            DispatchQueue.main.async { [weak self, weak surface] in
+                guard let self, let surface, self.motionLayer === surface else { return }
+                // Leave the still visible during decoder startup. Blend in the first video frame.
+                CATransaction.begin()
+                CATransaction.setAnimationDuration(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.12)
+                surface.opacity = surface.isReadyForDisplay ? 1 : 0
+                CATransaction.commit()
+            }
+        }
+    }
+
+    private func updateMotionGeometry() {
+        guard let motionLayer else { return }
+        let factor = scale / backing
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        motionLayer.bounds = CGRect(x: 0, y: 0, width: original.width * factor, height: original.height * factor)
+        motionLayer.position = CGPoint(x: center.x + pan.x, y: center.y + pan.y)
+        motionLayer.setAffineTransform(CGAffineTransform(rotationAngle: -CGFloat(turns) * .pi / 2))
+        CATransaction.commit()
     }
 
     private func animateGIF(_ file: URL, edge: Int) {
@@ -177,6 +226,7 @@ final class RasterCanvasView: NSView {
         pan.x = min(x, max(-x, pan.x))
         pan.y = min(y, max(-y, pan.y))
         needsDisplay = true
+        updateMotionGeometry()
         let percent = Int((scale * 100).rounded())
         if lastPublished != percent {
             lastPublished = percent

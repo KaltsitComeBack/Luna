@@ -60,7 +60,8 @@ extension ViewerDelegate: NSToolbarDelegate, NSToolbarItemValidation, NSMenuItem
 
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         switch Action.allCases.first(where: { $0.id == item.itemIdentifier }) {
-        case .rotate, .edit: return model.selected?.isVideo == false
+        case .rotate: return model.selected?.isVideo == false
+        case .edit: return model.selected?.kind == .image
         case .trash: return model.selected != nil && !model.mutating
         case .reveal: return model.selected != nil
         default: return true
@@ -99,7 +100,8 @@ extension ViewerDelegate: NSToolbarDelegate, NSToolbarItemValidation, NSMenuItem
         case #selector(showInfo):
             menuItem.state = model.showingInfo ? .on : .off
         case #selector(reload): return model.folder != nil
-        case #selector(fit), #selector(original), #selector(rotate), #selector(editImage):
+        case #selector(editImage): return model.selected?.kind == .image
+        case #selector(fit), #selector(original), #selector(rotate):
             return model.selected?.isVideo == false
         case #selector(renameFile), #selector(trashFile): return model.selected != nil && !model.mutating
         case #selector(copyFile), #selector(revealFile): return model.selected != nil

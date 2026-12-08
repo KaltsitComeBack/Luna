@@ -1,16 +1,18 @@
 import Foundation
 
-public enum MediaKind: Sendable {
-    case image, video
+public enum MediaKind: Equatable, Sendable {
+    case image, video, livePhoto
 }
 
 public struct MediaFile: Identifiable, Equatable, Sendable {
     public let url: URL
-    public let isVideo: Bool
+    public let kind: MediaKind
+    public var isVideo: Bool { kind == .video }
+    public var isLivePhoto: Bool { kind == .livePhoto }
     public var id: URL { url }
 
     init(url: URL, kind: MediaKind) {
-        self.isVideo = kind == .video
+        self.kind = kind
         self.url = url.standardizedFileURL
     }
 }

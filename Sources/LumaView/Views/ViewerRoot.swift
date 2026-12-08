@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 struct ViewerRoot: View {
     @ObservedObject var model: BrowserModel
+    @ObservedObject private var livePhoto: LivePhotoSession
     @StateObject private var inspector = MediaInspectorModel()
     @State private var targeted = false
     @State private var hovering = false
@@ -12,6 +13,12 @@ struct ViewerRoot: View {
     private struct Selection: Hashable {
         let url: URL?
         let revision: Int
+        let still: URL?
+    }
+
+    init(model: BrowserModel) {
+        self.model = model
+        livePhoto = model.livePhoto
     }
 
     var body: some View {
@@ -45,8 +52,8 @@ struct ViewerRoot: View {
                     .allowsHitTesting(false)
             }
         }
-        .task(id: Selection(url: model.selected?.url, revision: model.revision)) {
-            await inspector.load(url: model.selected?.url, isVideo: model.selected?.isVideo ?? false)
+        .task(id: Selection(url: model.selected?.url, revision: model.revision, still: livePhoto.contents?.still)) {
+            await inspector.load(model.selected, contents: livePhoto.contents)
         }
         .alert("无法完成操作", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("好") { model.errorMessage = nil }
@@ -59,6 +66,8 @@ struct ViewerRoot: View {
             if let selected = model.selected {
                 if selected.isVideo {
                     NativeVideoView(url: selected.url).id(model.revision)
+                } else if selected.isLivePhoto {
+                    LivePhotoView(url: selected.url, controls: model.images, session: livePhoto)
                 } else {
                     ImageCanvas(url: selected.url, controls: model.images).id(model.revision)
                 }

@@ -25,4 +25,17 @@ final class MediaFolderTests: XCTestCase {
             XCTAssertThrowsError(try MediaFolder.renamedURL(for: url, stem: invalid))
         }
     }
+
+    func testLivePhotoArchiveIsOneBrowsableItem() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let archive = folder.appendingPathComponent("Motion.LIVP")
+        try Data().write(to: archive)
+        try Data().write(to: folder.appendingPathComponent("Unrelated.zip"))
+        let files = try MediaFolder.contents(of: folder)
+        XCTAssertEqual(files.count, 1)
+        XCTAssertEqual(files.first?.kind, .livePhoto)
+        XCTAssertEqual(MediaFile(url: archive)?.isLivePhoto, true)
+    }
 }

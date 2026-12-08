@@ -1,4 +1,5 @@
 import AppKit
+import FolderCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -10,23 +11,32 @@ final class MediaInspectorModel: ObservableObject {
     var resolutionText: String? { report?.resolutionText }
     var fileSizeText: String? { report?.fileSizeText }
 
-    func load(url: URL?, isVideo: Bool) async {
+    func load(_ item: MediaFile?, contents: LivePhotoContents?) async {
         guard !Task.isCancelled else { return }
         let ticket = UUID()
         revision = ticket
         report = nil
-        loading = url != nil
-        guard let url else { return }
+        loading = item != nil
+        guard let item else { return }
+        let url = item.url
         defer { if ticket == revision { loading = false } }
         // Avoid starting a NAS read for each item passed while a navigation key is held.
         do { try await Task.sleep(nanoseconds: 65_000_000) } catch { return }
         guard revision == ticket else { return }
         let reader = MetadataReader.shared
-        let basic = await reader.file(url)
+        var basic = await reader.file(url)
         guard revision == ticket, !Task.isCancelled else { return }
         report = basic
         let details: MediaReport
-        if isVideo {
+        if item.isLivePhoto {
+            basic.add("实况", "类型", "实况照片")
+            if contents?.hasGainMap == true { basic.add("实况", "静态图 HDR", "HDR 增益图") }
+            if let contents {
+                details = await reader.image(contents.still, file: basic)
+            } else {
+                details = basic
+            }
+        } else if item.isVideo {
             details = await reader.video(url, file: basic)
         } else {
             details = await reader.image(url, file: basic)

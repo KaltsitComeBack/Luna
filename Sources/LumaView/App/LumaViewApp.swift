@@ -14,11 +14,12 @@ enum LumaViewApp {
 }
 
 @MainActor
-final class ViewerDelegate: NSObject, NSApplicationDelegate {
+final class ViewerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = BrowserModel()
     private(set) var window: NSWindow?
     private var observer: AnyCancellable?
     private var keys: Any?
+    private var liveSpacePressed = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenus()
@@ -33,6 +34,7 @@ final class ViewerDelegate: NSObject, NSApplicationDelegate {
         window.center()
         _ = window.setFrameAutosaveName("LumaView.main")
         window.contentViewController = NSHostingController(rootView: ViewerRoot(model: model))
+        window.delegate = self
         self.window = window
         let toolbar = NSToolbar(identifier: "LumaView.tools")
         toolbar.delegate = self
@@ -42,19 +44,33 @@ final class ViewerDelegate: NSObject, NSApplicationDelegate {
         observer = model.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.syncWindow() }
         }
-        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.window === self.window, self.window?.attachedSheet == nil,
+        keys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+            guard let self else { return event }
+            if event.type == .keyUp, event.keyCode == 49, self.liveSpacePressed {
+                self.releaseLiveSpace()
+                return nil
+            }
+            if event.type == .keyDown, event.keyCode == 49, event.isARepeat, self.liveSpacePressed {
+                return nil
+            }
+            guard event.type == .keyDown, event.window === self.window, self.window?.attachedSheet == nil,
                   !(self.window?.firstResponder is NSTextView),
                   !(self.window?.firstResponder is NSSlider),
                   event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
             else { return event }
             switch event.keyCode {
+            case 49 where self.model.selected?.isLivePhoto == true:
+                if !event.isARepeat {
+                    self.liveSpacePressed = true
+                    self.model.livePhoto.beginHold()
+                }
             case 123: self.model.select(self.model.index - 1)
             case 124: self.model.select(self.model.index + 1)
             default: return event
             }
             return nil
         }
+        Task.detached(priority: .utility) { LivePhotoContents.removeAbandonedDirectories() }
         showWindow()
         if let path = CommandLine.arguments.dropFirst().first, !path.hasPrefix("-") {
             model.open(URL(fileURLWithPath: path))
@@ -69,6 +85,14 @@ final class ViewerDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         if let keys { NSEvent.removeMonitor(keys) }
+        model.livePhoto.select(nil)
+    }
+
+    func windowDidResignKey(_ notification: Notification) { releaseLiveSpace() }
+
+    private func releaseLiveSpace() {
+        liveSpacePressed = false
+        model.livePhoto.endHold()
     }
 
     private func syncWindow() {

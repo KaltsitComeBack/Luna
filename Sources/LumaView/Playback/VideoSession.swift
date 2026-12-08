@@ -25,9 +25,12 @@ final class VideoSession: ObservableObject {
     private var loadingAsset: AVURLAsset?
     private var generation: UInt64 = 0
     private var reachedEnd = false
+    private var failureHandler: (@MainActor (String) -> Void)?
 
-    func open(_ url: URL) {
+    func open(_ url: URL, onEnd: (@MainActor () -> Void)? = nil,
+              onFailure: (@MainActor (String) -> Void)? = nil) {
         close()
+        failureHandler = onFailure
         let ticket = generation
         let asset = AVURLAsset(url: url)
         loadingAsset = asset
@@ -45,18 +48,18 @@ final class VideoSession: ObservableObject {
                 }
                 guard let self, !Task.isCancelled, self.generation == ticket else { return }
                 guard playable, hasPlayableVideo else {
-                    self.failure = "系统无法播放此文件的视频轨道。"
+                    self.reportFailure("系统无法播放此文件的视频轨道。")
                     return
                 }
-                self.install(AVPlayerItem(asset: asset), ticket: ticket)
+                self.install(AVPlayerItem(asset: asset), ticket: ticket, onEnd: onEnd)
             } catch {
                 guard let self, !Task.isCancelled, self.generation == ticket else { return }
-                self.failure = error.localizedDescription
+                self.reportFailure(error.localizedDescription)
             }
         }
     }
 
-    private func install(_ item: AVPlayerItem, ticket: UInt64) {
+    private func install(_ item: AVPlayerItem, ticket: UInt64, onEnd: (@MainActor () -> Void)?) {
         player.replaceCurrentItem(with: item)
         itemObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor in
@@ -69,7 +72,7 @@ final class VideoSession: ObservableObject {
                     self.player.defaultRate = self.speed
                     self.player.play()
                 case .failed:
-                    self.reportFailure(item.error)
+                    self.reportFailure(item.error?.localizedDescription)
                 default: break
                 }
             }
@@ -97,6 +100,7 @@ final class VideoSession: ObservableObject {
             Task { @MainActor in
                 guard let self, self.generation == ticket else { return }
                 self.reachedEnd = true
+                onEnd?()
             }
         }
         failureObserver = center.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) {
@@ -104,15 +108,17 @@ final class VideoSession: ObservableObject {
             let error = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
             Task { @MainActor in
                 guard let self, self.generation == ticket else { return }
-                self.reportFailure(error ?? item.error)
+                self.reportFailure((error ?? item.error)?.localizedDescription)
             }
         }
     }
 
-    private func reportFailure(_ error: Error?) {
+    private func reportFailure(_ message: String?) {
         player.pause()
         isReady = false
-        failure = error?.localizedDescription ?? "无法继续播放此视频。"
+        let message = message ?? "无法继续播放此视频。"
+        failure = message
+        failureHandler?(message)
     }
 
     private func updateDuration(_ item: AVPlayerItem) {
@@ -136,6 +142,12 @@ final class VideoSession: ObservableObject {
         elapsed = min(max(0, seconds), duration)
         let time = CMTime(seconds: elapsed, preferredTimescale: 600)
         player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    func restart() {
+        guard isReady else { return }
+        seek(to: 0)
+        player.play()
     }
 
     func setSpeed(_ value: Float) {
@@ -162,6 +174,7 @@ final class VideoSession: ObservableObject {
 
     func close() {
         generation &+= 1
+        failureHandler = nil
         preparing?.cancel()
         preparing = nil
         itemObservation?.invalidate()

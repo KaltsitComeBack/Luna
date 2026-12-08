@@ -107,38 +107,62 @@ final class CompatibilityTests: XCTestCase {
 
     func testLocalLivePhotoArchiveMembersDecode() async throws {
         let directory = try localMediaDirectory()
-        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false)
-        defer { try? FileManager.default.removeItem(at: scratch) }
-
         for (stem, dimensions) in [("2026-04-11 160452", CGSize(width: 3024, height: 4032)),
                                    ("IMG_20261204_085629", CGSize(width: 3072, height: 4096))] {
             let archive = directory.appendingPathComponent(stem + ".livp")
-            let still = try extractMember(stem + ".jpg", from: archive, into: scratch)
-            let motion = try extractMember(stem + ".mp4", from: archive, into: scratch)
-            let source = try XCTUnwrap(RasterDecoder.source(still))
+            let contents = try LivePhotoArchive.open(archive)
+            XCTAssertTrue(contents.hasGainMap, stem)
+            let source = try XCTUnwrap(RasterDecoder.source(contents.still))
             XCTAssertEqual(CGImageSourceGetType(source) as String?, UTType.heic.identifier)
-            XCTAssertEqual(RasterDecoder.still(still, edge: 512)?.pixels, dimensions)
-            let poster = await ImagePipeline.shared.thumbnail(motion, video: true)
+            XCTAssertEqual(RasterDecoder.still(contents.still, edge: 512)?.pixels, dimensions)
+            let reader = MetadataReader.shared
+            let report = await reader.image(contents.still, file: reader.file(archive))
+            XCTAssertEqual(report.path, archive.path)
+            XCTAssertTrue(report.summary.contains { $0.key == "相机型号" }, stem)
+            let thumbnail = await ImagePipeline.shared.thumbnail(archive, video: false)
+            XCTAssertEqual(thumbnail?.pixels, dimensions)
+            let poster = await ImagePipeline.shared.thumbnail(contents.motion, video: true)
             XCTAssertNotNil(poster?.image, stem)
         }
     }
 
-    private func extractMember(_ name: String, from archive: URL, into scratch: URL) throws -> URL {
-        let file = scratch.appendingPathComponent(name)
-        try Data().write(to: file)
-        let output = try FileHandle(forWritingTo: file)
-        defer { try? output.close() }
-        let unzip = Process()
-        unzip.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        unzip.arguments = ["-p", archive.path, name]
-        unzip.standardOutput = output
-        try unzip.run()
-        unzip.waitUntilExit()
-        guard unzip.terminationStatus == 0 else {
-            throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: archive])
+    @MainActor
+    func testLocalLivePhotoClearsMotionOnEndReleaseAndSelection() async throws {
+        let directory = try localMediaDirectory()
+        let session = LivePhotoSession()
+        defer { session.select(nil) }
+        for filename in ["2026-04-11 160452.livp", "IMG_20261204_085629.livp"] {
+            session.select(directory.appendingPathComponent(filename))
+            try await waitFor { session.contents != nil || session.error != nil }
+            let extracted = try XCTUnwrap(session.contents?.directory, session.error ?? filename)
+            XCTAssertFalse(session.showingMotion)
+            session.playOnce()
+            try await waitFor { session.video.isPlaying }
+            try await waitFor { !session.showingMotion }
+            XCTAssertNil(session.video.player.currentItem)
+            session.beginHold()
+            try await waitFor { session.video.isPlaying }
+            session.endHold()
+            XCTAssertFalse(session.showingMotion)
+            XCTAssertNil(session.video.player.currentItem)
+            session.beginHold()
+            session.select(nil)
+            XCTAssertFalse(session.showingMotion)
+            XCTAssertNil(session.video.player.currentItem)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: extracted.path))
         }
-        return file
+    }
+
+    @MainActor
+    private func waitFor(_ condition: () -> Bool) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(6)
+        while !condition() {
+            if clock.now >= deadline { throw CocoaError(.fileReadUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "Timed out waiting for the live photo state."
+            ]) }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
     }
 
     @MainActor

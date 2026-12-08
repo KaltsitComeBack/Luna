@@ -11,6 +11,7 @@
 - `Sources/FolderCore` 用系统 UTI 识别文件类型，负责同层扫描、自然排序和改名校验。
 - `Sources/LumaView/App` 用 AppKit 管理应用、Finder 打开事件、窗口和菜单。 `Browser` 管理选择、目录状态和文件操作。 `Views` 用 SwiftUI 组合主画布、缩略图栏及状态栏。
 - `Imaging` 用 ImageIO 和 Core Graphics 解码、缩放和缓存。 `Playback` 用 AVFoundation 管理 AVPlayer 会话，普通视频由 AVPlayerLayer 显示。 `Inspector` 用 ImageIO、AVFoundation 和 Core Media 读取元数据并导出 JSON。
+- `LivePhoto` 读取 iPhone 和华为的 LIVP，浏览时作为一个文件项。它复用图片画布和播放会话，当前项负责管理临时成员。
 - `Tests` 包含 XCTest 及合成媒体生成器。 `Packaging` 和 `Scripts/build-app.sh` 定义应用包结构和临时签名。 `.github/workflows/macos.yml` 定义 macOS CI。
 
 ## 构建、运行和测试
@@ -28,7 +29,7 @@ codesign --verify --strict --verbose=2 dist/LumaView.app
 
 Codex 的 Run 操作调用 `bash Scripts/run-app.sh`。脚本复用现有打包脚本，重启本仓库里的 `dist/LumaView.app`。在本机验证 Finder 打开事件时使用该应用包。测试媒体用临时目录或可恢复副本，重命名和废纸篓测试只对副本执行。
 
-原版在上述机型执行了 12 项 XCTest，其中 11 项通过。 `ImagingTests/testGIFFrameTimingAndEndOfPlayback` 预期无循环扩展的 GIF 在两帧后结束，本机实际取到了第三帧。修复前保留原断言和测试素材。 `BrowserModel.open` 还有跨并发边界传递 `URLResourceValues` 的 Swift 6 兼容警告。
+原版的无循环扩展 GIF 曾在两帧后继续播放。修复提交 `15f3e08` 保留了原断言，并覆盖有限重复与无限循环。 `BrowserModel.open` 还有跨并发边界传递 `URLResourceValues` 的 Swift 6 兼容警告。
 
 原版 Release 应用包已通过本机 ARM64 链接与临时签名验证。界面验证覆盖合成 JPEG 的方向与同层排序、图片和 SDR MOV 之间的切换、损坏文件提示，还覆盖外置盘照片和 Dolby Vision MOV 的系统打开事件。原片已检验进度、暂停、定位及 Dolby Vision 标签。实际 HDR 显示效果与带声音样片的音画同步需要专门验收。
 
