@@ -33,6 +33,7 @@ final class PanoramaCanvas: MTKView {
     private var photo: URL?
     private weak var item: AVPlayerItem?
     private var output: AVPlayerItemVideoOutput?
+    private var outputAttached = false
     private var load: Task<Void, Never>?
     private var camera = PanoramaCamera()
     private var dragPoint: CGPoint?
@@ -89,7 +90,7 @@ final class PanoramaCanvas: MTKView {
                 let format = try? await track?.load(.formatDescriptions).first
                 guard !Task.isCancelled else { return }
                 let is709 = format.map(Self.is709) == true
-                self.attachOutput(to: item, use709: is709)
+                self.configureOutput(use709: is709)
             }
         }
     }
@@ -101,7 +102,7 @@ final class PanoramaCanvas: MTKView {
             ext[kCMFormatDescriptionExtension_YCbCrMatrix as String] as? String == kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2 as String
     }
 
-    private func attachOutput(to item: AVPlayerItem, use709: Bool) {
+    private func configureOutput(use709: Bool) {
         let pixelFormat = use709 ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_32BGRA
         let output = AVPlayerItemVideoOutput(outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: pixelFormat,
@@ -110,10 +111,21 @@ final class PanoramaCanvas: MTKView {
             AVVideoAllowWideColorKey: false
         ])
         output.suppressesPlayerRendering = true
-        item.add(output)
         self.output = output
         (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: use709 ? CGColorSpace.itur_709 : CGColorSpace.sRGB)
-        refreshFrame()
+        visibilityChanged()
+    }
+
+    private func setOutputAttached(_ attached: Bool) {
+        guard attached != outputAttached, let output, let item else { return }
+        if attached {
+            item.add(output)
+        } else {
+            item.remove(output)
+            frontFrame = nil
+            renderer?.flushTextures()
+        }
+        outputAttached = attached
     }
 
     func update(playing: Bool, frameRevision: UInt64, reset: Int) {
@@ -152,17 +164,19 @@ final class PanoramaCanvas: MTKView {
 
     private func visibilityChanged() {
         if visible {
+            setOutputAttached(true)
             refreshFrame()
             invalidateView()
         } else {
             firstFrameDeadline = nil
             refreshDeadline = nil
-            updateClock()
+            stopClock()
+            setOutputAttached(false)
         }
     }
 
     private func refreshFrame() {
-        guard output != nil, visible else { return }
+        guard outputAttached, visible else { return }
         let now = CACurrentMediaTime()
         refreshDeadline = now + 0.35
         if frontFrame == nil { firstFrameDeadline = now + 5 }
@@ -170,7 +184,7 @@ final class PanoramaCanvas: MTKView {
     }
 
     private func updateClock() {
-        let needsClock = visible && output != nil &&
+        let needsClock = visible && outputAttached &&
             (playing || refreshDeadline != nil || firstFrameDeadline != nil)
         guard needsClock else { stopClock(); return }
         guard clock == nil else { return }
@@ -254,10 +268,8 @@ final class PanoramaCanvas: MTKView {
         stopClock()
         load?.cancel()
         load = nil
-        if let output {
-            item?.remove(output)
-            renderer?.flushTextures()
-        }
+        setOutputAttached(false)
+        outputAttached = false
         output = nil
         firstFrameDeadline = nil
         refreshDeadline = nil
