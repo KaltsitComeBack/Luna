@@ -1,6 +1,6 @@
 # 第三方声明
 
-LumaView 的产品和测试目标只调用 Apple 系统框架和 Swift 标准库。源码、图标和界面为本项目独立编写。以下为研究过的参考项目。许可证副本保留对应仓库的版权声明，便于维护时辨认上游条款。
+LumaView 的产品和测试目标只调用 Apple 系统框架和 Swift 标准库。全景透视着色器和视角计算改编自 Walter Hsu 的 360 Player for Mac。改编文件为 `Sources/LumaView/Panorama/PanoramaProjection.swift`，按 MIT 许可证分发。下表同时列出开发中的参考项目。许可证副本保留对应仓库的版权声明，便于维护时辨认上游条款。
 
 | 项目 | 核对提交 | 上游许可文件 |
 | --- | --- | --- |

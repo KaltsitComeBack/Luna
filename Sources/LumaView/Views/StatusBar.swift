@@ -6,6 +6,7 @@ struct StatusBar: View {
     @ObservedObject var model: BrowserModel
     @ObservedObject var images: ImageControls
     @ObservedObject var inspector: MediaInspectorModel
+    let panorama: Bool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -22,7 +23,7 @@ struct StatusBar: View {
             }
             if model.loading { ProgressView().controlSize(.mini).help("正在读取文件夹") }
             Spacer()
-            if model.selected?.isVideo == false {
+            if model.selected?.isVideo == false, !panorama {
                 Button { images.zoomOut() } label: { Image(systemName: "minus.magnifyingglass") }
                     .help("缩小").accessibilityLabel("缩小")
                 Menu {

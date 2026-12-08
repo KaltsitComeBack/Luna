@@ -9,6 +9,7 @@ struct ViewerRoot: View {
     @StateObject private var inspector = MediaInspectorModel()
     @State private var targeted = false
     @State private var hovering = false
+    @State private var panoramaURL: URL?
 
     private struct Selection: Hashable {
         let url: URL?
@@ -40,7 +41,8 @@ struct ViewerRoot: View {
                 }
             }
             Divider()
-            StatusBar(model: model, images: model.images, inspector: inspector)
+            StatusBar(model: model, images: model.images, inspector: inspector,
+                      panorama: panoramaURL != nil && panoramaURL == model.selected?.url)
         }
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first(where: \.isFileURL) else { return false }
@@ -66,12 +68,13 @@ struct ViewerRoot: View {
         ZStack {
             Color(nsColor: .underPageBackgroundColor)
             if let selected = model.selected {
-                if selected.isVideo {
-                    NativeVideoView(url: selected.url).id(model.revision)
-                } else if selected.isLivePhoto {
+                if selected.isLivePhoto {
                     LivePhotoView(url: selected.url, controls: model.images, session: livePhoto)
                 } else {
-                    ImageCanvas(url: selected.url, controls: model.images).id(model.revision)
+                    ProjectionStage(item: selected, controls: model.images) { url, enabled in
+                        if model.selected?.url == url { panoramaURL = enabled ? url : nil }
+                    }
+                    .id(model.revision)
                 }
                 HStack {
                     arrow(back: true)

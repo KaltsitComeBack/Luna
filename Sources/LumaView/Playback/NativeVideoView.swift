@@ -39,14 +39,23 @@ private struct MovieSurface: NSViewRepresentable {
 @MainActor
 struct NativeVideoView: View {
     let url: URL
+    let spherical: Bool
+    let resetView: Int
+    let onPanoramaFailure: () -> Void
     @StateObject private var session = VideoSession()
 
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                MovieSurface(player: session.player)
-                    .accessibilityLabel("视频画面")
-                    .onTapGesture(count: 2) { NSApp.keyWindow?.toggleFullScreen(nil) }
+                if spherical {
+                    PanoramaSurface(item: session.item, playing: session.player.timeControlStatus == .playing,
+                                    frameRevision: session.frameRevision, reset: resetView, onFailure: onPanoramaFailure)
+                        .id(url)
+                } else {
+                    MovieSurface(player: session.player)
+                        .accessibilityLabel("视频画面")
+                        .onTapGesture(count: 2) { NSApp.keyWindow?.toggleFullScreen(nil) }
+                }
                 if let failure = session.failure {
                     VStack(spacing: 10) {
                         Image(systemName: "film")

@@ -2,11 +2,12 @@ import AVFoundation
 import Combine
 import Foundation
 
-/// Owns the playback timeline. Both a flat surface and a future panoramic
-/// surface can consume the same player, keeping transport and decoding intact.
+/// Owns the timeline for flat playback, panorama and live photos.
 @MainActor
 final class VideoSession: ObservableObject {
     let player = AVPlayer()
+    @Published private(set) var item: AVPlayerItem?
+    @Published private(set) var frameRevision: UInt64 = 0
     @Published private(set) var isReady = false
     @Published private(set) var isPlaying = false
     @Published private(set) var failure: String?
@@ -61,6 +62,7 @@ final class VideoSession: ObservableObject {
 
     private func install(_ item: AVPlayerItem, ticket: UInt64, onEnd: (@MainActor () -> Void)?) {
         player.replaceCurrentItem(with: item)
+        self.item = item
         itemObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor in
                 guard let self, self.generation == ticket else { return }
@@ -141,7 +143,14 @@ final class VideoSession: ObservableObject {
         reachedEnd = false
         elapsed = min(max(0, seconds), duration)
         let time = CMTime(seconds: elapsed, preferredTimescale: 600)
-        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+        let ticket = generation
+        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] completed in
+            guard completed else { return }
+            Task { @MainActor in
+                guard let self, self.generation == ticket else { return }
+                self.frameRevision &+= 1
+            }
+        }
     }
 
     func restart() {
@@ -190,6 +199,7 @@ final class VideoSession: ObservableObject {
         player.pause()
         player.currentItem?.cancelPendingSeeks()
         player.replaceCurrentItem(with: nil)
+        item = nil
         loadingAsset?.cancelLoading()
         loadingAsset = nil
         isPlaying = false
