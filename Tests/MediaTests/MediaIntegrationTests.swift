@@ -46,7 +46,7 @@ final class MediaIntegrationTests: XCTestCase {
         XCTAssertTrue(report.summary.contains { $0.key == "编码" && $0.value.contains("avc1") })
         XCTAssertTrue(report.summary.contains { $0.key == "色彩原色" && $0.value.contains("709") })
         XCTAssertTrue(report.summary.contains { $0.key == "传递函数" && $0.value.contains("709") })
-        XCTAssertFalse(report.summary.contains { $0.key == "HDR 标记" })
+        XCTAssertTrue(report.summary.contains { $0.key == "HDR 标记" && $0.value == "SDR" })
         let poster = await ImagePipeline.shared.thumbnail(url, video: true)
         XCTAssertNotNil(poster?.image)
         XCTAssertEqual(try XCTUnwrap(poster?.duration), 1, accuracy: 0.1)

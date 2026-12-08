@@ -11,7 +11,7 @@ final class MediaInspectorModel: ObservableObject {
     var resolutionText: String? { report?.resolutionText }
     var fileSizeText: String? { report?.fileSizeText }
 
-    func load(_ item: MediaFile?, contents: LivePhotoContents?) async {
+    func load(_ item: MediaFile?, contents: LivePhotoContents?, inspectHDR: Bool) async {
         guard !Task.isCancelled else { return }
         let ticket = UUID()
         revision = ticket
@@ -37,7 +37,7 @@ final class MediaInspectorModel: ObservableObject {
                 details = basic
             }
         } else if item.isVideo {
-            details = await reader.video(url, file: basic)
+            details = await reader.video(url, file: basic, inspectHDR: inspectHDR)
         } else {
             details = await reader.image(url, file: basic)
         }

@@ -188,6 +188,18 @@ final class CompatibilityTests: XCTestCase {
         }
     }
 
+    func testLocalHDRMetadataSignals() async throws {
+        let directory = try localMediaDirectory()
+        let reader = MetadataReader.shared
+        for (file, label) in [("VID_20261208_080948.mp4", "HDR Vivid"), ("2025-10-31 154942.mov", "Dolby Vision"),
+                              ("test_pq.mp4", "HDR10"), ("test_hlg.mp4", "HLG"),
+                              ("hdr10+test_lake_2021_02_01.mp4", "HDR10+"), ("原来是鲸小子啊.mp4", "SDR")] {
+            let url = directory.appendingPathComponent(file)
+            let report = await reader.video(url, file: reader.file(url))
+            XCTAssertEqual(report.summary.first { $0.key == "HDR 标记" }?.value, label, file)
+        }
+    }
+
     private func localMediaDirectory() throws -> URL {
         guard let path = ProcessInfo.processInfo.environment["LUMAVIEW_COMPATIBILITY_MEDIA_DIR"], !path.isEmpty else {
             throw XCTSkip("Set LUMAVIEW_COMPATIBILITY_MEDIA_DIR to run with the local compatibility fixtures.")

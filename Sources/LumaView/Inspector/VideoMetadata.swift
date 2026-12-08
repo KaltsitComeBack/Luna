@@ -4,7 +4,7 @@ import CoreMedia
 import Foundation
 
 extension MetadataReader {
-    func video(_ url: URL, file: MediaReport) async -> MediaReport {
+    func video(_ url: URL, file: MediaReport, inspectHDR: Bool = true) async -> MediaReport {
         var report = file
         if let brand = Self.majorBrand(url) { report.add("容器", "主品牌（ftyp）", brand) }
         let asset = AVURLAsset(url: url)
@@ -37,9 +37,20 @@ extension MetadataReader {
                         }
                     }
                     let descriptions = (try? await track.load(.formatDescriptions)) ?? []
+                    let signal: HDRBitstream
+                    if inspectHDR, track.mediaType == .video, descriptions.count == 1,
+                       let format = descriptions.first,
+                       ["hvc1", "hev1"].contains(Self.codecCode(format)),
+                       let transfer = CMFormatDescriptionGetExtension(
+                           format, extensionKey: kCMFormatDescriptionExtension_TransferFunction
+                       ) as? String {
+                        signal = (try? HDRBitstream.inspect(asset, track: track, transfer: transfer)) ?? []
+                    } else {
+                        signal = []
+                    }
                     for (index, description) in descriptions.enumerated() {
                         let label = descriptions.count == 1 ? section : "\(section) · 格式 \(index + 1)"
-                        Self.describe(description, section: label, video: track.mediaType == .video, report: &report)
+                        Self.describe(description, section: label, video: track.mediaType == .video, signal: signal, report: &report)
                     }
                     let items = (try? await track.load(.metadata)) ?? []
                     await Self.tags(items, section: section, report: &report)
@@ -99,12 +110,17 @@ extension MetadataReader {
         return String(decoding: bytes[8..<12], as: UTF8.self)
     }
 
-    private static func describe(_ format: CMFormatDescription, section: String, video: Bool, report: inout MediaReport) {
+    private static func codecCode(_ format: CMFormatDescription) -> String {
         let code = CMFormatDescriptionGetMediaSubType(format)
         let bytes = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: code >> $0) }
-        let fourCC = bytes.allSatisfy { (32...126).contains($0) }
+        return bytes.allSatisfy { (32...126).contains($0) }
             ? String(decoding: bytes, as: UTF8.self)
             : String(format: "0x%08X", code)
+    }
+
+    private static func describe(_ format: CMFormatDescription, section: String, video: Bool,
+                                 signal: HDRBitstream, report: inout MediaReport) {
+        let fourCC = codecCode(format)
         let names = ["hvc1": "HEVC", "hev1": "HEVC", "avc1": "H.264", "avc3": "H.264",
                      "av01": "AV1", "apch": "ProRes 422 HQ", "apcn": "ProRes 422", "ap4h": "ProRes 4444",
                      "aac ": "AAC", "lpcm": "Linear PCM", "alac": "Apple Lossless"]
@@ -134,16 +150,34 @@ extension MetadataReader {
                   (config[17] & 0xF8) == 0xF8, (config[18] & 0xF8) == 0xF8 {
             report.add(section, "亮度 / 色度位深（hvcC）", "\(8 + (config[17] & 7)) / \(8 + (config[18] & 7)) bit")
         }
-        report.add(section, "HDR 标记", hdrLabel(fourCC: fourCC, atoms: atoms, transfer: transfer))
+        let staticHDR = ext[kCMFormatDescriptionExtension_MasteringDisplayColorVolume as String] != nil ||
+            ext[kCMFormatDescriptionExtension_ContentLightLevelInfo as String] != nil ||
+            atoms["mdcv"] != nil || atoms["clli"] != nil ||
+            !signal.intersection([.masteringDisplay, .contentLight]).isEmpty
+        report.add(section, "HDR 标记", hdrLabel(fourCC: fourCC, atoms: atoms, transfer: transfer,
+                                                   primaries: primaries, staticHDR: staticHDR, signal: signal))
+        if signal.contains(.vivid) { report.add(section, "码流动态元数据", "CUVA HDR Vivid v1（HEVC SEI / T.35）") }
+        if signal.contains(.hdr10Plus) { report.add(section, "码流动态元数据", "HDR10+（ST 2094-40 / T.35）") }
     }
 
-    static func hdrLabel(fourCC: String, atoms: [String: Any], transfer: String?) -> String? {
+    static func hdrLabel(fourCC: String, atoms: [String: Any], transfer: String?,
+                         primaries: String? = nil, staticHDR: Bool = false, signal: HDRBitstream = []) -> String? {
         if ["dvcC", "dvvC", "dvwC"].contains(where: { atoms[$0] != nil }) ||
             ["dvh1", "dvhe", "dva1", "dvav", "dav1"].contains(fourCC) {
             return "Dolby Vision"
         }
+        if signal.contains(.vivid) { return "HDR Vivid" }
+        if signal.contains(.hdr10Plus) { return "HDR10+" }
         if transfer == kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String { return "HLG" }
-        if transfer == kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String { return "PQ (ST 2084)" }
-        return nil
+        if transfer == kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String {
+            return staticHDR && primaries == kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String
+                ? "HDR10" : "PQ (ST 2084)"
+        }
+        let sdrTransfers = [kCMFormatDescriptionTransferFunction_ITU_R_709_2,
+                            kCMFormatDescriptionTransferFunction_ITU_R_2020,
+                            kCMFormatDescriptionTransferFunction_SMPTE_240M_1995,
+                            kCMFormatDescriptionTransferFunction_sRGB,
+                            kCMFormatDescriptionTransferFunction_UseGamma].map { $0 as String }
+        return transfer.map(sdrTransfers.contains) == true ? "SDR" : nil
     }
 }

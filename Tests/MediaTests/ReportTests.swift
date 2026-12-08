@@ -14,6 +14,21 @@ final class ReportTests: XCTestCase {
         XCTAssertEqual(MetadataReader.hdrLabel(fourCC: "dvh1", atoms: [:], transfer: nil), "Dolby Vision")
     }
 
+    func testHEVCSEIUsesTypeAndProviderIdentifiers() {
+        let vivid: [UInt8] = [4, 7, 0x26, 0, 4, 0, 5, 1, 0, 0x80]
+        let plus: [UInt8] = [4, 7, 0xb5, 0, 0x3c, 0, 1, 4, 1, 0x80]
+        let otherApplication: [UInt8] = [4, 7, 0xb5, 0, 0x3c, 0, 1, 3, 1, 0x80]
+        XCTAssertEqual(HDRBitstream.parseSEI(vivid), .vivid)
+        XCTAssertEqual(HDRBitstream.parseSEI(plus), .hdr10Plus)
+        XCTAssertEqual(HDRBitstream.parseSEI(otherApplication), [])
+        XCTAssertEqual(HDRBitstream.parseSEI(Array(vivid.prefix(7))), [])
+        XCTAssertEqual(HDRBitstream.parseSEI([144, 4, 0, 0, 3, 1, 8, 0x80]), .contentLight)
+        let pq = kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String
+        let bt2020 = kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String
+        XCTAssertEqual(MetadataReader.hdrLabel(fourCC: "hvc1", atoms: [:], transfer: pq,
+                                               primaries: bt2020, staticHDR: true), "HDR10")
+    }
+
     func testReportPreservesNumericValuesAndMarksPartialExports() throws {
         var report = MediaReport(url: URL(fileURLWithPath: "/test/partial.heic"))
         report.flatten(["exposure": [1, 0], "enabled": true] as [String: Any], group: "XMP")

@@ -14,6 +14,7 @@ struct ViewerRoot: View {
         let url: URL?
         let revision: Int
         let still: URL?
+        let inspectHDR: Bool
     }
 
     init(model: BrowserModel) {
@@ -52,8 +53,9 @@ struct ViewerRoot: View {
                     .allowsHitTesting(false)
             }
         }
-        .task(id: Selection(url: model.selected?.url, revision: model.revision, still: livePhoto.contents?.still)) {
-            await inspector.load(model.selected, contents: livePhoto.contents)
+        .task(id: Selection(url: model.selected?.url, revision: model.revision, still: livePhoto.contents?.still,
+                            inspectHDR: model.showingInfo && model.selected?.isVideo == true)) {
+            await inspector.load(model.selected, contents: livePhoto.contents, inspectHDR: model.showingInfo)
         }
         .alert("无法完成操作", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("好") { model.errorMessage = nil }
