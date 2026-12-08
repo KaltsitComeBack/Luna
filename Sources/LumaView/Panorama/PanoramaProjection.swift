@@ -8,8 +8,9 @@ struct PanoramaCamera {
     private(set) var pitch: Float = 0
     private(set) var fov: Float = 75 * .pi / 180
 
-    mutating func pan(dx: CGFloat, dy: CGFloat, height: CGFloat) {
-        let scale = fov / Float(max(height, 1))
+    mutating func pan(dx: CGFloat, dy: CGFloat, height: CGFloat, reverseDrag: Bool) {
+        let direction: Float = reverseDrag ? -1 : 1
+        let scale = direction * fov / Float(max(height, 1))
         yaw = (yaw - Float(dx) * scale).truncatingRemainder(dividingBy: 2 * .pi)
         pitch = min(.pi / 2 - 0.01, max(-.pi / 2 + 0.01, pitch - Float(dy) * scale))
     }

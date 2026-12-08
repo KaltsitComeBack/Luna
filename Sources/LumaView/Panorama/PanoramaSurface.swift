@@ -250,7 +250,8 @@ final class PanoramaCanvas: MTKView {
     override func mouseDragged(with event: NSEvent) {
         guard let previous = dragPoint else { return }
         let point = event.locationInWindow
-        camera.pan(dx: point.x - previous.x, dy: previous.y - point.y, height: bounds.height)
+        camera.pan(dx: point.x - previous.x, dy: previous.y - point.y, height: bounds.height,
+                   reverseDrag: item != nil)
         dragPoint = point
         invalidateView()
     }

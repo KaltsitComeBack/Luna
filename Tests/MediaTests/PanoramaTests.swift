@@ -5,6 +5,22 @@ import XCTest
 @testable import LumaView
 
 final class PanoramaTests: XCTestCase {
+    func testReversingDragChangesBothCameraAxes() {
+        var photoCamera = PanoramaCamera()
+        var videoCamera = PanoramaCamera()
+        photoCamera.pan(dx: 120, dy: 30, height: 500, reverseDrag: false)
+        videoCamera.pan(dx: 120, dy: 30, height: 500, reverseDrag: true)
+
+        XCTAssertGreaterThan(videoCamera.yaw, 0)
+        XCTAssertEqual(videoCamera.yaw, -photoCamera.yaw, accuracy: 0.0001)
+        XCTAssertGreaterThan(videoCamera.pitch, 0)
+        XCTAssertEqual(videoCamera.pitch, -photoCamera.pitch, accuracy: 0.0001)
+
+        videoCamera.pan(dx: -240, dy: -60, height: 500, reverseDrag: true)
+        XCTAssertEqual(videoCamera.yaw, photoCamera.yaw, accuracy: 0.0001)
+        XCTAssertEqual(videoCamera.pitch, photoCamera.pitch, accuracy: 0.0001)
+    }
+
     func testImageRequiresEquirectangularMetadata() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
