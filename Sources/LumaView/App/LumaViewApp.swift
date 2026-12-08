@@ -16,6 +16,7 @@ enum LumaViewApp {
 @MainActor
 final class ViewerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = BrowserModel()
+    let chrome = WindowChrome()
     private(set) var window: NSWindow?
     private var observer: AnyCancellable?
     private var keys: Any?
@@ -30,28 +31,56 @@ final class ViewerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 840, height: 490)
         window.collectionBehavior.insert(.fullScreenPrimary)
-        window.toolbarStyle = .unified
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.acceptsMouseMovedEvents = true
         window.center()
         _ = window.setFrameAutosaveName("LumaView.main")
-        window.contentViewController = NSHostingController(rootView: ViewerRoot(model: model))
+        let host = NSHostingController(rootView: ViewerRoot(model: model, chrome: chrome))
+        host.safeAreaRegions = []
+        window.contentViewController = host
         window.delegate = self
         self.window = window
-        let toolbar = NSToolbar(identifier: "LumaView.tools")
-        toolbar.delegate = self
-        toolbar.displayMode = .iconOnly
-        window.toolbar = toolbar
         syncWindow()
         observer = model.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.syncWindow() }
         }
-        keys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+        keys = NSEvent.addLocalMonitorForEvents(matching: [
+            .keyDown, .keyUp, .mouseMoved, .scrollWheel, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+            .leftMouseUp, .rightMouseUp, .otherMouseUp
+        ]) { [weak self] event in
             guard let self else { return event }
+            if event.window === self.window, event.type == .mouseMoved || event.type == .scrollWheel {
+                self.chrome.move(at: event.locationInWindow)
+                return event
+            }
+            switch event.type {
+            case .leftMouseUp, .rightMouseUp, .otherMouseUp:
+                self.chrome.releaseMouse(at: event.window === self.window ? event.locationInWindow : nil)
+                return event
+            case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+                if event.window === self.window { self.chrome.dragging = true }
+                return event
+            default: break
+            }
             if event.type == .keyUp, event.keyCode == 49, self.liveSpacePressed {
                 self.releaseLiveSpace()
                 return nil
             }
             if event.type == .keyDown, event.keyCode == 49, event.isARepeat, self.liveSpacePressed {
                 return nil
+            }
+            if event.type == .keyDown, event.window === self.window,
+               event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+               event.charactersIgnoringModifiers == "c", !(self.window?.firstResponder is NSTextView) {
+                let text = self.model.images.selectedText
+                if !text.isEmpty {
+                    let board = NSPasteboard.general
+                    board.clearContents()
+                    board.setString(text, forType: .string)
+                    return nil
+                }
             }
             guard event.type == .keyDown, event.window === self.window, self.window?.attachedSheet == nil,
                   !(self.window?.firstResponder is NSTextView),
@@ -64,8 +93,13 @@ final class ViewerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.liveSpacePressed = true
                     self.model.livePhoto.beginHold()
                 }
-            case 123: self.model.select(self.model.index - 1)
-            case 124: self.model.select(self.model.index + 1)
+            case 49 where self.model.selected?.isVideo == true:
+                if !event.isARepeat { self.chrome.video?.togglePlayback() }
+            case 53 where self.model.images.closeText(): break
+            case 123, 124, 125, 126:
+                guard !self.model.images.hasSelectedText else { return event }
+                let backward = event.keyCode == 123 || event.keyCode == 126
+                self.model.select(self.model.index + (backward ? -1 : 1))
             default: return event
             }
             return nil
@@ -88,7 +122,14 @@ final class ViewerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.livePhoto.select(nil)
     }
 
-    func windowDidResignKey(_ notification: Notification) { releaseLiveSpace() }
+    func windowDidResignKey(_ notification: Notification) {
+        releaseLiveSpace()
+        chrome.resignKey()
+    }
+
+    func windowWillEnterFullScreen(_ notification: Notification) { chrome.fullScreen = true }
+    func windowDidExitFullScreen(_ notification: Notification) { chrome.fullScreen = false }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { chrome.fullScreen = false }
 
     private func releaseLiveSpace() {
         liveSpacePressed = false
@@ -97,9 +138,7 @@ final class ViewerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func syncWindow() {
         window?.title = model.selected?.url.lastPathComponent ?? "LumaView"
-        window?.subtitle = model.folder?.lastPathComponent ?? ""
         window?.representedURL = model.selected?.url
-        window?.toolbar?.validateVisibleItems()
     }
 
     private func showWindow() {

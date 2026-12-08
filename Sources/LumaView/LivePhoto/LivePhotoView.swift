@@ -5,6 +5,7 @@ struct LivePhotoView: View {
     let url: URL
     let controls: ImageControls
     @ObservedObject var session: LivePhotoSession
+    let chrome: ChromeEdge
 
     var body: some View {
         Group {
@@ -12,17 +13,19 @@ struct LivePhotoView: View {
                 ImageCanvas(url: contents.still, controls: controls,
                             motionPlayer: session.showingMotion ? session.video.player : nil,
                             accessibilityName: url.lastPathComponent)
-                    .overlay(alignment: .topLeading) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            liveButton
-                            if let error = session.error {
-                                Text("实况无法播放：\(error)")
-                                    .font(.caption)
-                                    .padding(6)
-                                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                            }
+                    .overlay(alignment: .bottom) {
+                        HoverBar(state: chrome, alignment: .bottom, height: 66) {
+                            liveButton.padding(.bottom, 14)
                         }
-                        .padding(14)
+                    }
+                    .overlay(alignment: .bottom) {
+                        if let error = session.error {
+                            Text("实况无法播放：\(error)")
+                                .font(.caption)
+                                .padding(6)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                                .padding(.bottom, 62)
+                        }
                     }
             } else if let error = session.error {
                 ContentUnavailableView("无法打开实况照片", systemImage: "livephoto.slash", description: Text(error))

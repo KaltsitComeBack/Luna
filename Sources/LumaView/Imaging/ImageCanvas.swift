@@ -1,10 +1,15 @@
 import AppKit
 import AVFoundation
+import ImageIO
 import SwiftUI
 
 @MainActor
 final class ImageControls: ObservableObject {
     @Published fileprivate(set) var zoomPercent: Int?
+    @Published fileprivate(set) var canRecognizeText = false
+    @Published fileprivate(set) var textRecognitionActive = false
+    var selectedText: String { canvas?.recognizedSelection ?? "" }
+    var hasSelectedText: Bool { !selectedText.isEmpty }
     fileprivate weak var canvas: RasterCanvasView?
 
     func fit() { canvas?.fit() }
@@ -12,6 +17,9 @@ final class ImageControls: ObservableObject {
     func zoomIn() { canvas?.zoom(by: 1.25) }
     func zoomOut() { canvas?.zoom(by: 0.8) }
     func rotateClockwise() { canvas?.rotate() }
+    func recognizeText() { canvas?.toggleTextRecognition() }
+    @discardableResult
+    func closeText() -> Bool { canvas?.stopTextRecognition() == true }
 }
 
 struct ImageCanvas: NSViewRepresentable {
@@ -55,6 +63,9 @@ final class RasterCanvasView: NSView {
     private var detailTask: Task<Void, Never>?
     private var motionLayer: AVPlayerLayer?
     private var motionObservation: NSKeyValueObservation?
+    private var textRecognition: CanvasTextRecognition?
+    fileprivate var recognizedSelection: String { textRecognition?.selectedText ?? "" }
+    private var canRecognizeText: Bool { bitmap != nil && !animated && motionLayer == nil }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -88,6 +99,7 @@ final class RasterCanvasView: NSView {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.url == newURL, self.bitmap == nil, self.controls?.canvas === self else { return }
             self.controls?.zoomPercent = nil
+            self.syncTextControls()
         }
         setAccessibilityLabel(newURL.lastPathComponent)
         spinner.startAnimation(nil)
@@ -105,11 +117,13 @@ final class RasterCanvasView: NSView {
             self.animated = raster.isAnimatedGIF
             self.requestedEdge = edge
             self.refresh()
+            self.syncTextControls()
             if self.animated { self.animateGIF(newURL, edge: edge) }
         }
     }
 
     func close() {
+        stopTextRecognition()
         setMotionPlayer(nil)
         loadTask?.cancel()
         animationTask?.cancel()
@@ -123,6 +137,7 @@ final class RasterCanvasView: NSView {
         requestedEdge = 0
         spinner.stopAnimation(nil)
         needsDisplay = true
+        syncTextControls()
     }
 
     func setMotionPlayer(_ player: AVPlayer?) {
@@ -132,7 +147,8 @@ final class RasterCanvasView: NSView {
         motionLayer?.player = nil
         motionLayer?.removeFromSuperlayer()
         motionLayer = nil
-        guard let player else { return }
+        guard let player else { syncTextControls(); return }
+        stopTextRecognition()
 
         wantsLayer = true
         layer?.masksToBounds = true
@@ -142,6 +158,7 @@ final class RasterCanvasView: NSView {
         surface.masksToBounds = true
         layer?.addSublayer(surface)
         motionLayer = surface
+        syncTextControls()
         updateMotionGeometry()
         motionObservation = surface.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] surface, _ in
             DispatchQueue.main.async { [weak self, weak surface] in
@@ -198,6 +215,7 @@ final class RasterCanvasView: NSView {
     }
 
     func rotate() {
+        stopTextRecognition()
         turns = (turns + 1) % 4
         pan = .zero
         refresh()
@@ -227,6 +245,7 @@ final class RasterCanvasView: NSView {
         pan.y = min(y, max(-y, pan.y))
         needsDisplay = true
         updateMotionGeometry()
+        updateTextGeometry()
         let percent = Int((scale * 100).rounded())
         if lastPublished != percent {
             lastPublished = percent
@@ -255,6 +274,52 @@ final class RasterCanvasView: NSView {
             self.bitmap = higher
             self.needsDisplay = true
         }
+    }
+
+    private func syncTextControls() {
+        // NSViewRepresentable can update during a SwiftUI render transaction.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let controls = self.controls, controls.canvas === self else { return }
+            let available = self.canRecognizeText
+            let active = self.textRecognition?.active == true
+            if controls.canRecognizeText != available { controls.canRecognizeText = available }
+            if controls.textRecognitionActive != active { controls.textRecognitionActive = active }
+        }
+    }
+
+    fileprivate func toggleTextRecognition() {
+        if stopTextRecognition() { return }
+        guard canRecognizeText, let url, let bitmap else { return }
+        let recognition = CanvasTextRecognition()
+        textRecognition = recognition
+        updateTextGeometry()
+        let orientation: CGImagePropertyOrientation = [.up, .right, .down, .left][turns]
+        message.stringValue = ""
+        recognition.start(url, preview: bitmap, orientation: orientation, in: self) { [weak self, weak recognition] result in
+            guard let self, self.textRecognition === recognition else { return }
+            self.message.stringValue = result ?? ""
+            self.syncTextControls()
+        }
+        syncTextControls()
+    }
+
+    @discardableResult
+    fileprivate func stopTextRecognition() -> Bool {
+        guard let textRecognition else { return false }
+        textRecognition.stop()
+        self.textRecognition = nil
+        message.stringValue = ""
+        syncTextControls()
+        return true
+    }
+
+    private func updateTextGeometry() {
+        guard let textRecognition else { return }
+        let factor = scale / backing
+        let size = CGSize(width: rotated.width * factor, height: rotated.height * factor)
+        textRecognition.imageRect = CGRect(x: center.x + pan.x - size.width / 2,
+                                           y: center.y + pan.y - size.height / 2,
+                                           width: size.width, height: size.height)
     }
 
     override func layout() { super.layout(); refresh() }

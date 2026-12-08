@@ -12,8 +12,9 @@ final class BrowserModel: ObservableObject {
     @Published private(set) var mutating = false
     @Published private(set) var revision = 0
     @Published var errorMessage: String?
-    @Published var showingInfo = UserDefaults.standard.bool(forKey: "inspector") {
-        didSet { UserDefaults.standard.set(showingInfo, forKey: "inspector") }
+    @Published var showingInfo = false
+    @Published var showingBrowser = UserDefaults.standard.object(forKey: "mediaSidebar") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showingBrowser, forKey: "mediaSidebar") }
     }
     let images = ImageControls()
     let livePhoto = LivePhotoSession()

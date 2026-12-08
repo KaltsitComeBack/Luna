@@ -1,73 +1,7 @@
 import AppKit
 
 @MainActor
-extension ViewerDelegate: NSToolbarDelegate, NSToolbarItemValidation, NSMenuItemValidation {
-    private enum Action: String, CaseIterable {
-        case open, rotate, edit, trash, reveal, info, more
-
-        var descriptor: (String, String) {
-            switch self {
-            case .open: return ("打开文件或文件夹", "folder")
-            case .rotate: return ("顺时针旋转视图", "rotate.right")
-            case .edit: return ("用「预览」编辑", "slider.horizontal.3")
-            case .trash: return ("移至废纸篓", "trash")
-            case .reveal: return ("在 Finder 中显示", "magnifyingglass")
-            case .info: return ("显示或隐藏详细信息", "sidebar.right")
-            case .more: return ("更多操作", "ellipsis.circle")
-            }
-        }
-        var id: NSToolbarItem.Identifier { .init("luma." + rawValue) }
-    }
-
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        Action.allCases.map(\.id) + [.flexibleSpace, .space]
-    }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace] + Action.allCases.map(\.id)
-    }
-
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
-                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        guard let action = Action.allCases.first(where: { $0.id == id }) else { return nil }
-        let item: NSToolbarItem
-        if action == .more {
-            let more = NSMenuToolbarItem(itemIdentifier: id)
-            more.menu = fileMenu(more: true)
-            item = more
-        } else {
-            item = NSToolbarItem(itemIdentifier: id)
-            item.target = self
-            item.action = #selector(tool(_:))
-        }
-        item.label = action.descriptor.0
-        item.toolTip = item.label
-        item.image = NSImage(systemSymbolName: action.descriptor.1, accessibilityDescription: item.label)
-        return item
-    }
-
-    @objc private func tool(_ sender: NSToolbarItem) {
-        switch Action.allCases.first(where: { $0.id == sender.itemIdentifier }) {
-        case .open: openFile()
-        case .rotate: rotate()
-        case .edit: editImage()
-        case .trash: trashFile()
-        case .reveal: revealFile()
-        case .info: showInfo()
-        default: break
-        }
-    }
-
-    func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
-        switch Action.allCases.first(where: { $0.id == item.itemIdentifier }) {
-        case .rotate: return model.selected?.isVideo == false
-        case .edit: return model.selected?.kind == .image
-        case .trash: return model.selected != nil && !model.mutating
-        case .reveal: return model.selected != nil
-        default: return true
-        }
-    }
-
+extension ViewerDelegate: NSMenuItemValidation {
     @objc private func openFile() { model.openPanel() }
     @objc private func rotate() { model.images.rotateClockwise() }
     @objc private func editImage() { model.editInPreview() }
@@ -76,6 +10,10 @@ extension ViewerDelegate: NSToolbarDelegate, NSToolbarItemValidation, NSMenuItem
     @objc private func copyFile() { model.copyFile() }
     @objc private func renameFile() { model.rename() }
     @objc private func reload() { model.refresh() }
+    @objc private func showBrowser() { model.showingBrowser.toggle() }
+    @objc private func showToolbar() { chrome.top.reveal() }
+    @objc private func showControls() { chrome.bottom.reveal() }
+    @objc private func recognizeText() { model.images.recognizeText() }
     @objc private func showInfo() { model.showingInfo.toggle() }
     @objc private func fit() { model.images.fit() }
     @objc private func original() { model.images.actualSize() }
@@ -97,6 +35,10 @@ extension ViewerDelegate: NSToolbarDelegate, NSToolbarItemValidation, NSMenuItem
         switch menuItem.action {
         case #selector(appearance(_:)):
             menuItem.state = menuItem.tag == UserDefaults.standard.integer(forKey: "appearance") ? .on : .off
+        case #selector(showBrowser):
+            menuItem.state = model.showingBrowser ? .on : .off
+        case #selector(showControls): return model.selected != nil
+        case #selector(recognizeText): return model.images.canRecognizeText
         case #selector(showInfo):
             menuItem.state = model.showingInfo ? .on : .off
         case #selector(reload): return model.folder != nil
@@ -119,12 +61,10 @@ extension ViewerDelegate: NSToolbarDelegate, NSToolbarItemValidation, NSMenuItem
         return item
     }
 
-    private func fileMenu(more: Bool) -> NSMenu {
+    private func fileMenu() -> NSMenu {
         let menu = NSMenu(title: "文件")
-        if !more {
-            command(menu, "打开…", #selector(openFile), "o")
-            menu.addItem(.separator())
-        }
+        command(menu, "打开…", #selector(openFile), "o")
+        menu.addItem(.separator())
         command(menu, "复制文件", #selector(copyFile), "c", [.command, .shift])
         command(menu, "重命名…", #selector(renameFile), "r", [.command, .shift])
         command(menu, "在 Finder 中显示", #selector(revealFile), "f", [.command, .shift])
@@ -132,8 +72,7 @@ extension ViewerDelegate: NSToolbarDelegate, NSToolbarItemValidation, NSMenuItem
         command(menu, "移至废纸篓…", #selector(trashFile), "\u{8}")
         menu.addItem(.separator())
         command(menu, "重新读取文件夹", #selector(reload), "r")
-        if more { menu.addItem(withTitle: "外观", action: nil, keyEquivalent: "").submenu = appearanceMenu() }
-        else { menu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w") }
+        menu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         return menu
     }
 
@@ -156,7 +95,7 @@ extension ViewerDelegate: NSToolbarDelegate, NSToolbarItemValidation, NSMenuItem
         app.addItem(withTitle: "隐藏 LumaView", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "退出 LumaView", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         add(app)
-        add(fileMenu(more: false))
+        add(fileMenu())
         let edit = NSMenu(title: "编辑")
         for (title, selector, key) in [("剪切", "cut:", "x"), ("复制", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] {
             edit.addItem(withTitle: title, action: NSSelectorFromString(selector), keyEquivalent: key)
@@ -166,6 +105,10 @@ extension ViewerDelegate: NSToolbarDelegate, NSToolbarItemValidation, NSMenuItem
         command(view, "适应窗口", #selector(fit), "0")
         command(view, "实际像素", #selector(original), "1")
         command(view, "顺时针旋转视图", #selector(rotate), "]")
+        command(view, "左侧媒体栏", #selector(showBrowser), "s", [.command, .option])
+        command(view, "显示顶部工具栏", #selector(showToolbar), "t", [.command, .option])
+        command(view, "显示底部控件", #selector(showControls), "b", [.command, .option])
+        command(view, "识别图中文字", #selector(recognizeText), "t", [.command, .shift])
         command(view, "详细信息", #selector(showInfo), "i")
         view.addItem(withTitle: "外观", action: nil, keyEquivalent: "").submenu = appearanceMenu()
         let full = view.addItem(withTitle: "切换全屏", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")

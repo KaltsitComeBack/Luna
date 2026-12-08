@@ -8,8 +8,6 @@ final class MediaInspectorModel: ObservableObject {
     @Published private(set) var report: MediaReport?
     @Published private(set) var loading = false
     private var revision = UUID()
-    var resolutionText: String? { report?.resolutionText }
-    var fileSizeText: String? { report?.fileSizeText }
 
     func load(_ item: MediaFile?, contents: LivePhotoContents?, inspectHDR: Bool) async {
         guard !Task.isCancelled else { return }
@@ -81,6 +79,15 @@ struct InspectorPanel: View {
                 Spacer()
                 if model.loading { ProgressView().controlSize(.small) }
                 Menu {
+                    if let report = model.report {
+                        let url = URL(fileURLWithPath: report.path)
+                        Button("复制文件名") { Self.copy(url.lastPathComponent) }
+                        Button("复制文件路径") { Self.copy(report.path) }
+                        Button("在 Finder 中显示") {
+                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                        }
+                        Divider()
+                    }
                     Button("复制当前列表") { copyVisible() }
                     Button("导出全部信息为 JSON…") { export() }
                 } label: {

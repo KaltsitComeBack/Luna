@@ -42,50 +42,64 @@ struct NativeVideoView: View {
     let spherical: Bool
     let resetView: Int
     let onPanoramaFailure: () -> Void
+    let chrome: WindowChrome
     @StateObject private var session = VideoSession()
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                if spherical {
-                    PanoramaSurface(item: session.item, playing: session.player.timeControlStatus == .playing,
-                                    frameRevision: session.frameRevision, reset: resetView, onFailure: onPanoramaFailure)
-                        .id(url)
-                } else {
-                    MovieSurface(player: session.player)
-                        .accessibilityLabel("视频画面")
-                        .onTapGesture(count: 2) { NSApp.keyWindow?.toggleFullScreen(nil) }
-                }
-                if let failure = session.failure {
-                    VStack(spacing: 10) {
-                        Image(systemName: "film")
-                            .font(.title)
-                        Text("无法播放视频").font(.headline)
-                        Text(verbatim: failure)
-                            .multilineTextAlignment(.center)
-                            .textSelection(.enabled)
-                        Button("重新打开") { session.open(url) }
-                    }
-                    .padding(20)
-                    .foregroundStyle(.white)
-                } else if !session.isReady {
-                    ProgressView("正在打开视频…")
-                        .colorScheme(.dark)
-                }
+        ZStack {
+            if spherical {
+                PanoramaSurface(item: session.item, playing: session.player.timeControlStatus == .playing,
+                                frameRevision: session.frameRevision, reset: resetView, onFailure: onPanoramaFailure)
+                    .id(url)
+            } else {
+                MovieSurface(player: session.player)
+                    .accessibilityLabel("视频画面")
+                    .onTapGesture(count: 2) { NSApp.keyWindow?.toggleFullScreen(nil) }
             }
-            .background(Color.black)
-            VideoTransport(session: session)
+            if let failure = session.failure {
+                VStack(spacing: 10) {
+                    Image(systemName: "film")
+                        .font(.title)
+                    Text("无法播放视频").font(.headline)
+                    Text(verbatim: failure)
+                        .multilineTextAlignment(.center)
+                        .textSelection(.enabled)
+                    Button("重新打开") { session.open(url) }
+                }
+                .padding(20)
+                .foregroundStyle(.white)
+            } else if !session.isReady {
+                ProgressView("正在打开视频…")
+                    .colorScheme(.dark)
+            }
         }
-        .onAppear { session.open(url) }
+        .background(Color.black)
+        .overlay(alignment: .bottom) {
+            HoverBar(state: chrome.bottom, alignment: .bottom, height: 78) {
+                VideoTransport(session: session, chrome: chrome.bottom)
+                    .frame(maxWidth: 680)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 15)
+            }
+        }
+        .onAppear {
+            chrome.video = session
+            session.open(url)
+        }
         .onChange(of: url) { _, next in session.open(next) }
-        .onDisappear { session.close() }
+        .onDisappear {
+            if chrome.video === session { chrome.video = nil }
+            session.close()
+        }
     }
 }
 
 @MainActor
 private struct VideoTransport: View {
     @ObservedObject var session: VideoSession
+    let chrome: ChromeEdge
     @State private var scrubbing = false
+    @State private var changingVolume = false
     @State private var seekPosition: Double = 0
 
     var body: some View {
@@ -98,7 +112,6 @@ private struct VideoTransport: View {
             }
             .accessibilityLabel(session.isPlaying ? "暂停" : "播放")
             .help("播放或暂停（空格）")
-            .keyboardShortcut(.space, modifiers: [])
             .disabled(!session.isReady)
 
             Text(verbatim: Self.time(scrubbing ? seekPosition : session.elapsed))
@@ -137,7 +150,7 @@ private struct VideoTransport: View {
             Slider(value: Binding(
                 get: { session.muted ? 0 : Double(session.volume) },
                 set: { session.setVolume($0) }
-            ), in: 0...1)
+            ), in: 0...1, onEditingChanged: { changingVolume = $0 })
             .frame(width: 48)
             .accessibilityLabel("音量")
 
@@ -160,19 +173,14 @@ private struct VideoTransport: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
             .accessibilityLabel("播放速度")
-            Button {
-                NSApp.keyWindow?.toggleFullScreen(nil)
-            } label: {
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
-            }
-            .accessibilityLabel("切换全屏")
-            .help("切换全屏")
         }
         .buttonStyle(.borderless)
         .font(.callout)
         .padding(.horizontal, 13)
         .padding(.vertical, 8)
-        .background(.bar)
+        .chromeGlass()
+        .onChange(of: scrubbing || changingVolume) { _, value in chrome.setEditing(value) }
+        .onDisappear { chrome.setEditing(false) }
         .onChange(of: session.isReady) { _, ready in
             if !ready { scrubbing = false }
         }
