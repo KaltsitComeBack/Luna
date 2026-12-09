@@ -7,6 +7,7 @@ import Foundation
 final class VideoSession: ObservableObject {
     let player = AVPlayer()
     @Published private(set) var item: AVPlayerItem?
+    @Published private(set) var fallback: LegacyVideo.Playback?
     @Published private(set) var frameRevision: UInt64 = 0
     @Published private(set) var isReady = false
     @Published private(set) var isPlaying = false
@@ -23,16 +24,20 @@ final class VideoSession: ObservableObject {
     private var endObserver: NSObjectProtocol?
     private var failureObserver: NSObjectProtocol?
     private var preparing: Task<Void, Never>?
+    private var fallbackPolling: Task<Void, Never>?
+    private var fallbackURL: URL?
+    private var fallbackSeekable = false
     private var loadingAsset: AVURLAsset?
     private var generation: UInt64 = 0
     private var reachedEnd = false
     private var failureHandler: (@MainActor (String) -> Void)?
 
-    func open(_ url: URL, onEnd: (@MainActor () -> Void)? = nil,
+    func open(_ url: URL, allowFallback: Bool = false, onEnd: (@MainActor () -> Void)? = nil,
               onFailure: (@MainActor (String) -> Void)? = nil) {
         close()
         failureHandler = onFailure
         let ticket = generation
+        let alternative = allowFallback && LegacyVideo.supports(url) ? url : nil
         let asset = AVURLAsset(url: url)
         loadingAsset = asset
         preparing = Task { [weak self] in
@@ -49,23 +54,24 @@ final class VideoSession: ObservableObject {
                 }
                 guard let self, !Task.isCancelled, self.generation == ticket else { return }
                 guard playable, hasPlayableVideo else {
-                    self.reportFailure("系统无法播放此文件的视频轨道。")
+                    self.handleNativeFailure("系统无法播放此文件的视频轨道。", alternative: alternative)
                     return
                 }
-                self.install(AVPlayerItem(asset: asset), ticket: ticket, onEnd: onEnd)
+                self.install(AVPlayerItem(asset: asset), ticket: ticket, alternative: alternative, onEnd: onEnd)
             } catch {
                 guard let self, !Task.isCancelled, self.generation == ticket else { return }
-                self.reportFailure(error.localizedDescription)
+                self.handleNativeFailure(error.localizedDescription, alternative: alternative)
             }
         }
     }
 
-    private func install(_ item: AVPlayerItem, ticket: UInt64, onEnd: (@MainActor () -> Void)?) {
+    private func install(_ item: AVPlayerItem, ticket: UInt64, alternative: URL?,
+                         onEnd: (@MainActor () -> Void)?) {
         player.replaceCurrentItem(with: item)
         self.item = item
         itemObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor in
-                guard let self, self.generation == ticket else { return }
+                guard let self, self.generation == ticket, self.item === item else { return }
                 switch item.status {
                 case .readyToPlay:
                     guard !self.isReady else { return }
@@ -74,7 +80,7 @@ final class VideoSession: ObservableObject {
                     self.player.defaultRate = self.speed
                     self.player.play()
                 case .failed:
-                    self.reportFailure(item.error?.localizedDescription)
+                    self.handleNativeFailure(item.error?.localizedDescription, alternative: alternative)
                 default: break
                 }
             }
@@ -82,7 +88,7 @@ final class VideoSession: ObservableObject {
         timeControlObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) {
             [weak self] _, _ in
             Task { @MainActor in
-                guard let self, self.generation == ticket else { return }
+                guard let self, self.generation == ticket, self.item === item else { return }
                 self.isPlaying = self.player.timeControlStatus != .paused
             }
         }
@@ -90,7 +96,7 @@ final class VideoSession: ObservableObject {
             forInterval: CMTime(value: 1, timescale: 4), queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.generation == ticket else { return }
+                guard let self, self.generation == ticket, self.item === item else { return }
                 let seconds = self.player.currentTime().seconds
                 if seconds.isFinite { self.elapsed = max(0, seconds) }
                 if self.duration <= 0 { self.updateDuration(item) }
@@ -100,7 +106,7 @@ final class VideoSession: ObservableObject {
         endObserver = center.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) {
             [weak self] _ in
             Task { @MainActor in
-                guard let self, self.generation == ticket else { return }
+                guard let self, self.generation == ticket, self.item === item else { return }
                 self.reachedEnd = true
                 onEnd?()
             }
@@ -109,8 +115,66 @@ final class VideoSession: ObservableObject {
             [weak self] notification in
             let error = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
             Task { @MainActor in
-                guard let self, self.generation == ticket else { return }
-                self.reportFailure((error ?? item.error)?.localizedDescription)
+                guard let self, self.generation == ticket, self.item === item else { return }
+                self.handleNativeFailure((error ?? item.error)?.localizedDescription, alternative: alternative)
+            }
+        }
+    }
+
+    private func handleNativeFailure(_ message: String?, alternative: URL?) {
+        guard let alternative else { reportFailure(message); return }
+        detachNative()
+        fallbackURL = alternative
+        let backend = LegacyVideo.Playback()
+        fallback = backend
+        startFallback(backend, url: alternative, at: elapsed, nativeMessage: message)
+    }
+
+    private func startFallback(_ backend: LegacyVideo.Playback, url: URL, at position: Double = 0,
+                               nativeMessage: String? = nil, pauseWhenReady: Bool = false) {
+        let ticket = generation
+        let settings = (speed, volume, muted)
+        fallbackPolling?.cancel()
+        reachedEnd = false
+        isReady = false
+        isPlaying = false
+        fallbackSeekable = false
+        fallbackPolling = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let started = await backend.start(url, speed: settings.0, volume: settings.1, muted: settings.2)
+            guard !Task.isCancelled, self?.generation == ticket else { return }
+            guard started else {
+                let prefix = nativeMessage.map { $0 + "\n" } ?? ""
+                self?.reportFailure(prefix + "无法启动备用解码器。需要可用的 VLC 3。")
+                return
+            }
+            let deadline = ContinuousClock.now + .seconds(12)
+            while !Task.isCancelled, let state = await backend.state() {
+                guard !Task.isCancelled, let self, self.generation == ticket else { return }
+                if state.failed || (!self.isReady && ContinuousClock.now >= deadline) || (state.ended && !self.isReady) {
+                    backend.stop()
+                    self.reportFailure("备用解码器无法显示此文件的视频轨道。")
+                    return
+                }
+                self.fallbackSeekable = state.seekable
+                if state.duration_ms > 0 { self.duration = Double(state.duration_ms) / 1000 }
+                if state.time_ms >= 0 { self.elapsed = Double(state.time_ms) / 1000 }
+                self.isPlaying = state.playing
+                if state.ready && !self.isReady {
+                    self.isReady = true
+                    backend.volume(self.volume, muted: self.muted)
+                    backend.speed(self.speed)
+                    if position > 0 { self.seek(to: position) }
+                    if pauseWhenReady { backend.pause(true) }
+                }
+                if state.ended {
+                    self.elapsed = self.duration
+                    self.reachedEnd = true
+                    self.isPlaying = false
+                    backend.stop()
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(125))
             }
         }
     }
@@ -118,6 +182,7 @@ final class VideoSession: ObservableObject {
     private func reportFailure(_ message: String?) {
         player.pause()
         isReady = false
+        isPlaying = false
         let message = message ?? "无法继续播放此视频。"
         failure = message
         failureHandler?(message)
@@ -130,6 +195,10 @@ final class VideoSession: ObservableObject {
 
     func togglePlayback() {
         guard isReady else { return }
+        if let fallback {
+            if reachedEnd { restart() } else { fallback.pause(isPlaying) }
+            return
+        }
         if player.timeControlStatus != .paused {
             player.pause()
         } else {
@@ -140,8 +209,17 @@ final class VideoSession: ObservableObject {
 
     func seek(to seconds: Double) {
         guard isReady, seconds.isFinite, duration > 0 else { return }
+        let target = min(max(0, seconds), duration)
+        if let fallback {
+            if reachedEnd, let fallbackURL {
+                startFallback(fallback, url: fallbackURL, at: target, pauseWhenReady: true)
+            } else if fallbackSeekable {
+                fallback.seek(target)
+            }
+            return
+        }
         reachedEnd = false
-        elapsed = min(max(0, seconds), duration)
+        elapsed = target
         let time = CMTime(seconds: elapsed, preferredTimescale: 600)
         let ticket = generation
         player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] completed in
@@ -155,12 +233,22 @@ final class VideoSession: ObservableObject {
 
     func restart() {
         guard isReady else { return }
+        if let fallback {
+            if reachedEnd, let fallbackURL {
+                startFallback(fallback, url: fallbackURL)
+            } else {
+                fallback.seek(0)
+                fallback.pause(false)
+            }
+            return
+        }
         seek(to: 0)
         player.play()
     }
 
     func setSpeed(_ value: Float) {
         speed = value
+        fallback?.speed(value)
         player.defaultRate = value
         if player.timeControlStatus != .paused { player.rate = value }
     }
@@ -170,6 +258,7 @@ final class VideoSession: ObservableObject {
         player.volume = volume
         muted = false
         player.isMuted = false
+        fallback?.volume(volume, muted: false)
     }
 
     func toggleMute() {
@@ -179,6 +268,7 @@ final class VideoSession: ObservableObject {
         }
         muted.toggle()
         player.isMuted = muted
+        fallback?.volume(volume, muted: muted)
     }
 
     func close() {
@@ -186,6 +276,20 @@ final class VideoSession: ObservableObject {
         failureHandler = nil
         preparing?.cancel()
         preparing = nil
+        fallbackPolling?.cancel()
+        fallbackPolling = nil
+        fallback?.stop()
+        fallback = nil
+        fallbackURL = nil
+        fallbackSeekable = false
+        detachNative()
+        reachedEnd = false
+        failure = nil
+        duration = 0
+        elapsed = 0
+    }
+
+    private func detachNative() {
         itemObservation?.invalidate()
         itemObservation = nil
         timeControlObservation?.invalidate()
@@ -204,9 +308,5 @@ final class VideoSession: ObservableObject {
         loadingAsset = nil
         isPlaying = false
         isReady = false
-        reachedEnd = false
-        failure = nil
-        duration = 0
-        elapsed = 0
     }
 }

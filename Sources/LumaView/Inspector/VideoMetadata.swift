@@ -11,6 +11,10 @@ extension MetadataReader {
         return await withTaskCancellationHandler {
             do {
                 let tracks = try await asset.load(.tracks)
+                if !tracks.contains(where: { $0.mediaType == .video }),
+                   let fallback = await LegacyVideo.metadata(url) {
+                    return Self.videoReport(fallback, report: report)
+                }
                 if let duration = try? await asset.load(.duration), duration.seconds.isFinite, duration.seconds >= 0 {
                     report.add("容器", "时长", String(format: "%.3f s", duration.seconds))
                 }
@@ -63,12 +67,40 @@ extension MetadataReader {
                     }
                 }
             } catch {
+                if let fallback = await LegacyVideo.metadata(url) {
+                    return Self.videoReport(fallback, report: report)
+                }
                 if !Task.isCancelled { report.notes.append(error.localizedDescription) }
             }
             return report
         } onCancel: {
             asset.cancelLoading()
         }
+    }
+
+    private static func videoReport(_ info: LegacyVideo.Info, report file: MediaReport) -> MediaReport {
+        var report = file
+        if let duration = info.duration { report.add("容器", "时长", String(format: "%.3f s", duration)) }
+        var videoNumber = 0
+        var audioNumber = 0
+        for track in info.tracks {
+            if track.video {
+                videoNumber += 1
+                let section = "视频轨 \(videoNumber)"
+                report.add(section, "编码", track.codec)
+                if track.width > 0, track.height > 0 {
+                    report.dimensions(width: track.width, height: track.height, section: section)
+                }
+                if track.fps > 0 { report.add(section, "标称帧率", String(format: "%.5g fps", track.fps)) }
+            } else {
+                audioNumber += 1
+                let section = "音频轨 \(audioNumber)"
+                report.add(section, "编码", track.codec)
+                if track.channels > 0 { report.add(section, "声道数", String(track.channels)) }
+                if track.sampleRate > 0 { report.add(section, "采样率", "\(track.sampleRate) Hz") }
+            }
+        }
+        return report
     }
 
     private static func tags(_ items: [AVMetadataItem], section: String, report: inout MediaReport) async {
@@ -122,7 +154,7 @@ extension MetadataReader {
                                  signal: HDRBitstream, report: inout MediaReport) {
         let fourCC = codecCode(format)
         let names = ["hvc1": "HEVC", "hev1": "HEVC", "avc1": "H.264", "avc3": "H.264",
-                     "av01": "AV1", "apch": "ProRes 422 HQ", "apcn": "ProRes 422", "ap4h": "ProRes 4444",
+                     "mp4v": "MPEG-4 Part 2", "dmb1": "Motion JPEG", "av01": "AV1", "apch": "ProRes 422 HQ", "apcn": "ProRes 422", "ap4h": "ProRes 4444",
                      "aac ": "AAC", "lpcm": "Linear PCM", "alac": "Apple Lossless"]
         report.add(section, "编码", names[fourCC].map { "\($0) (\(fourCC))" } ?? fourCC)
         let ext = CMFormatDescriptionGetExtensions(format) as? [String: Any] ?? [:]

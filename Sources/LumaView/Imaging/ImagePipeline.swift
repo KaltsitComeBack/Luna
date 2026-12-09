@@ -23,6 +23,7 @@ private struct RasterRequest: Hashable {
         let validDuration = seconds.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
         let time = CMTime(seconds: min(1, (validDuration ?? 0) * 0.1), preferredTimescale: 600)
         let poster = try? await generator.image(at: time)
+        if poster == nil, let fallback = await LegacyVideo.thumbnail(url, edge: edge) { return fallback }
         guard poster != nil || validDuration != nil else { return nil }
         return MediaRaster(image: poster?.image, duration: validDuration)
     }

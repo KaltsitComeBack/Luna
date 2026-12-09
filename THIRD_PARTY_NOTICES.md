@@ -1,6 +1,6 @@
 # 第三方声明
 
-LumaView 的产品和测试目标只调用 Apple 系统框架和 Swift 标准库。全景透视着色器和视角计算改编自 Walter Hsu 的 360 Player for Mac。改编文件为 `Sources/LumaView/Panorama/PanoramaProjection.swift`，按 MIT 许可证分发。下表同时列出开发中的参考项目。许可证副本保留对应仓库的版权声明，便于维护时辨认上游条款。
+LumaView 的应用包使用 Apple 系统框架和 Swift 标准库。旧格式播放可在运行时加载用户提供并由 VideoLAN 签名的 VLC 3，其中 LibVLC 按 LGPL v2 或后续版本发布，插件条款随 VLC 分发。Luna 的应用包不包含 VLC、插件、FFmpeg 测试工具或样片。 [LibVLC 许可与插件说明](https://videolan.videolan.me/vlc/master/libvlc.html)全景透视着色器和视角计算改编自 Walter Hsu 的 360 Player for Mac。改编文件为 `Sources/LumaView/Panorama/PanoramaProjection.swift`，按 MIT 许可证分发。下表同时列出开发中的参考项目。许可证副本保留对应仓库的版权声明，便于维护时辨认上游条款。
 
 | 项目 | 核对提交 | 上游许可文件 |
 | --- | --- | --- |

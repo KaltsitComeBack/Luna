@@ -36,6 +36,12 @@ private struct MovieSurface: NSViewRepresentable {
     }
 }
 
+private struct LegacyMovieSurface: NSViewRepresentable {
+    let playback: LegacyVideo.Playback
+    func makeNSView(context: Context) -> NSView { playback.view }
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+
 @MainActor
 struct NativeVideoView: View {
     let url: URL
@@ -47,7 +53,12 @@ struct NativeVideoView: View {
 
     var body: some View {
         ZStack {
-            if spherical {
+            if let fallback = session.fallback {
+                LegacyMovieSurface(playback: fallback)
+                    .id(ObjectIdentifier(fallback))
+                    .accessibilityLabel("视频画面")
+                    .onTapGesture(count: 2) { NSApp.keyWindow?.toggleFullScreen(nil) }
+            } else if spherical {
                 PanoramaSurface(item: session.item, playing: session.player.timeControlStatus == .playing,
                                 frameRevision: session.frameRevision, reset: resetView, onFailure: onPanoramaFailure)
                     .id(url)
@@ -64,7 +75,7 @@ struct NativeVideoView: View {
                     Text(verbatim: failure)
                         .multilineTextAlignment(.center)
                         .textSelection(.enabled)
-                    Button("重新打开") { session.open(url) }
+                    Button("重新打开") { session.open(url, allowFallback: true) }
                 }
                 .padding(20)
                 .foregroundStyle(.white)
@@ -84,9 +95,9 @@ struct NativeVideoView: View {
         }
         .onAppear {
             chrome.video = session
-            session.open(url)
+            session.open(url, allowFallback: true)
         }
-        .onChange(of: url) { _, next in session.open(next) }
+        .onChange(of: url) { _, next in session.open(next, allowFallback: true) }
         .onDisappear {
             if chrome.video === session { chrome.video = nil }
             session.close()

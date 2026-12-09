@@ -30,7 +30,8 @@ final class BrowserModel: ObservableObject {
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.image, .movie, .video, .folder,
-            UTType(importedAs: "local.lumaview.livp"), UTType(filenameExtension: "livp")].compactMap { $0 }
+            UTType(importedAs: "local.lumaview.livp"), UTType(importedAs: "com.adobe.flash.video")]
+            + ["livp", "avi", "wmv", "flv"].compactMap { UTType(filenameExtension: $0) }
         panel.prompt = "打开"
         panel.begin { [weak self] result in
             if result == .OK, let url = panel.url { self?.open(url) }

@@ -7,7 +7,8 @@ let package = Package(
     products: [.executable(name: "LumaView", targets: ["LumaView"])],
     targets: [
         .target(name: "FolderCore"),
-        .executableTarget(name: "LumaView", dependencies: ["FolderCore"]),
+        .target(name: "VLCBridge"),
+        .executableTarget(name: "LumaView", dependencies: ["FolderCore", "VLCBridge"]),
         .testTarget(name: "FolderCoreTests", dependencies: ["FolderCore"]),
         .testTarget(name: "MediaTests", dependencies: ["LumaView"])
     ]

@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 private func mediaKind(for ext: String) -> MediaKind? {
     if ext == "livp" { return .livePhoto }
+    if ["avi", "flv", "wmv"].contains(ext) { return .video }
     guard !ext.isEmpty, let type = UTType(filenameExtension: ext) else { return nil }
     if type.conforms(to: .movie) || type.conforms(to: .video) { return .video }
     if type.conforms(to: .image) { return .image }

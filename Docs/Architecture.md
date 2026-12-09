@@ -7,7 +7,8 @@
 | Sources/LumaView/Browser | 单窗口文件夹与选择状态、后台扫描和写操作、剪贴板、废纸篓及 Finder/预览集成 |
 | Sources/LumaView/Views | SwiftUI 全窗画布、可调宽侧栏、LazyVStack 缩略图、边缘浮层和拖入入口 |
 | Sources/LumaView/Imaging | ImageIO 降采样、朝向和帧读取、预览/海报缓存、AppKit 画布及手势坐标换算、按需 VisionKit 文字识别 |
-| Sources/LumaView/Playback | AVPlayer 会话、观察者和查找定位、AVPlayerLayer 及播放控件 |
+| Sources/LumaView/Playback | AVPlayer 会话、观察者和查找定位、AVPlayerLayer 及播放控件，旧格式按需使用 LibVLC |
+| Sources/VLCBridge | 动态连接用户提供的 VLC 3，桥接视频视图、只读探测和单帧海报 |
 | Sources/LumaView/Inspector | 文件属性、图片主图/XMP、视频多轨格式描述、分组和 JSON |
 | Tests | XCTest 测试和可重建的媒体样本 |
 | Packaging、Scripts | Finder 注册、应用图标、Release 构建与本地签名 |
@@ -19,6 +20,8 @@
 主画布与缩略图各有独立的解码并发限制和 NSCache，按解码后字节数计入成本。相同请求共享待返回结果；画布优先于相邻文件预读。放大后延迟请求更高档位，减少连续缩放带来的重复工作。具体像素预算、GIF 和慢卷行为见[图片技术记录](ImageReferences.md)。
 
 选择视频时会新建或切换 AVPlayerItem。普通视频保持原轨道、首选变换和系统默认的逐帧 HDR 元数据处理。播放层不经过图片画布、Core Image 滤镜或软件转码。海报从 AVAssetImageGenerator 单独读取。退出播放时清理观察者、解绑 item 和 layer。这个设计使用 AVFoundation 的系统渲染能力，色彩和能耗仍取决于实际素材、系统和屏幕。[Apple 原生 HDR 播放](https://developer.apple.com/videos/play/wwdc2022/110565/?time=372) · [Dolby Vision 8.4 元数据](https://developer.apple.com/documentation/technotes/tn3145-hdr-video-metadata)
+
+AVI、FLV、WMV 和 MP4 在原生预检或播放失败时，可直接用 VLC 3 读取原文件。LibVLC 的画面装入现有画布，沿用进度条、键盘、音量和速度控件。相关执行和停止在同一个后台队列，备用播放结束时释放播放项。视频详情或海报由各自原生接口优先读取，缺失时再借用 LibVLC，单帧海报保存在内存。没有配置可用的 VLC 3 时，原生播放照常可用。 [配置和实测矩阵](../Tests/VideoCompatibility/Report.md)
 
 全景模式由文件元数据或用户切换启动。静态图用 ImageIO 构建单张纹理。视频在现有 AVPlayerItem 接入 AVPlayerItemVideoOutput，DJI 使用原分辨率 10 位双平面，CVMetalTextureCache 将 IOSurface 映射成 Metal 纹理。Metal 三角形片元执行投影。新帧和交互驱动呈现，暂停或不可见时停显示链路，文件切换时解绑旧输出并清纹理。普通画布使用原来各自的显示路径。 [实现和上游调研](VideoReferences.md)
 
