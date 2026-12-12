@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import FolderCore
 
@@ -82,6 +83,9 @@ private struct MediaSidebar: View {
                     }
                 }
                 .padding(9)
+                .background(alignment: .topLeading) {
+                    MediaSidebarScrollerStyle().frame(width: 0, height: 0)
+                }
             }
             .onChange(of: model.selected?.url, initial: true) { _, url in
                 if let url { proxy.scrollTo(url) }
@@ -89,4 +93,25 @@ private struct MediaSidebar: View {
         }
         .accessibilityLabel("媒体缩略图")
     }
+}
+
+private struct MediaSidebarScrollerStyle: NSViewRepresentable {
+    final class StyleView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            applyStyle()
+        }
+
+        func applyStyle() {
+            guard window != nil, let scrollView = enclosingScrollView else { return }
+            if scrollView.scrollerKnobStyle != .light { scrollView.scrollerKnobStyle = .light }
+            // The knob style applies to overlay scrollers. Always-visible scrollers use appearance.
+            if let scroller = scrollView.verticalScroller, scroller.appearance?.name != .darkAqua {
+                scroller.appearance = NSAppearance(named: .darkAqua)
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> StyleView { StyleView() }
+    func updateNSView(_ view: StyleView, context: Context) { view.applyStyle() }
 }
