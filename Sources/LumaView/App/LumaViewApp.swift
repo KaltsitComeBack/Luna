@@ -86,9 +86,16 @@ final class ViewerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             guard event.type == .keyDown, event.window === self.window, self.window?.attachedSheet == nil,
                   !(self.window?.firstResponder is NSTextView),
-                  !(self.window?.firstResponder is NSSlider),
                   event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
             else { return event }
+            if self.model.selected?.isVideo == true, let session = self.chrome.video, session.isReady {
+                switch event.charactersIgnoringModifiers?.lowercased() {
+                case "w": session.seek(by: -3); return nil
+                case "d": session.seek(by: 3); return nil
+                default: break
+                }
+            }
+            guard !(self.window?.firstResponder is NSSlider) else { return event }
             switch event.keyCode {
             case 49 where self.model.selected?.isLivePhoto == true:
                 if !event.isARepeat {

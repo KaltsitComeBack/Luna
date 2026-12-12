@@ -75,8 +75,20 @@ final class VideoFormatTests: XCTestCase {
                     let current = engine == "VLC" ? session.elapsed : session.player.currentTime().seconds
                     return abs(current - target) < 0.6
                 }
+                let pausedTime = engine == "VLC" ? session.elapsed : session.player.currentTime().seconds
+                let earlier = max(0, pausedTime - 3)
+                session.seek(by: -3)
+                let rewound = await wait {
+                    let current = engine == "VLC" ? session.elapsed : session.player.currentTime().seconds
+                    return abs(current - earlier) < 0.6 && !session.isPlaying
+                }
+                XCTAssertTrue(rewound, "\(file): 后退 3 秒后应保持暂停")
                 session.togglePlayback()
-                let resumed = await wait { session.isPlaying && session.elapsed > target + 0.12 }
+                let resumed = await wait { session.isPlaying && session.elapsed > earlier + 0.12 }
+                let later = min(session.duration, session.elapsed + 3)
+                session.seek(by: 3)
+                let advanced = await wait { session.isPlaying && abs(session.elapsed - later) < 0.6 }
+                XCTAssertTrue(advanced, "\(file): 快进 3 秒后应继续播放")
                 XCTAssertTrue(paused && sought && resumed, "\(file): pause=\(paused) seek=\(sought) resume=\(resumed)")
                 let backend = session.fallback
                 session.seek(to: session.duration - 0.3)

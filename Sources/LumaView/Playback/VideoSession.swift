@@ -29,6 +29,8 @@ final class VideoSession: ObservableObject {
     private var fallbackSeekable = false
     private var loadingAsset: AVURLAsset?
     private var generation: UInt64 = 0
+    private var seekRevision: UInt64 = 0
+    private var pendingSeek: Double?
     private var reachedEnd = false
     private var failureHandler: (@MainActor (String) -> Void)?
 
@@ -98,7 +100,7 @@ final class VideoSession: ObservableObject {
             Task { @MainActor in
                 guard let self, self.generation == ticket, self.item === item else { return }
                 let seconds = self.player.currentTime().seconds
-                if seconds.isFinite { self.elapsed = max(0, seconds) }
+                if self.pendingSeek == nil, seconds.isFinite { self.elapsed = max(0, seconds) }
                 if self.duration <= 0 { self.updateDuration(item) }
             }
         }
@@ -149,7 +151,9 @@ final class VideoSession: ObservableObject {
                 return
             }
             let deadline = ContinuousClock.now + .seconds(12)
-            while !Task.isCancelled, let state = await backend.state() {
+            while !Task.isCancelled {
+                let revision = self?.seekRevision
+                guard let state = await backend.state() else { return }
                 guard !Task.isCancelled, let self, self.generation == ticket else { return }
                 if state.failed || (!self.isReady && ContinuousClock.now >= deadline) || (state.ended && !self.isReady) {
                     backend.stop()
@@ -158,7 +162,10 @@ final class VideoSession: ObservableObject {
                 }
                 self.fallbackSeekable = state.seekable
                 if state.duration_ms > 0 { self.duration = Double(state.duration_ms) / 1000 }
-                if state.time_ms >= 0 { self.elapsed = Double(state.time_ms) / 1000 }
+                if revision == self.seekRevision, state.time_ms >= 0 {
+                    self.pendingSeek = nil
+                    self.elapsed = Double(state.time_ms) / 1000
+                }
                 self.isPlaying = state.playing
                 if state.ready && !self.isReady {
                     self.isReady = true
@@ -202,9 +209,17 @@ final class VideoSession: ObservableObject {
         if player.timeControlStatus != .paused {
             player.pause()
         } else {
-            if reachedEnd { seek(to: 0) }
+            if reachedEnd || (duration > 0 && (pendingSeek ?? player.currentTime().seconds) >= duration) {
+                seek(to: 0)
+            }
             player.play()
         }
+    }
+
+    func seek(by offset: Double) {
+        // Successive key presses can arrive before the decoder presents the requested frame.
+        let position = pendingSeek ?? (fallback == nil ? player.currentTime().seconds : elapsed)
+        seek(to: position + offset)
     }
 
     func seek(to seconds: Double) {
@@ -214,19 +229,24 @@ final class VideoSession: ObservableObject {
             if reachedEnd, let fallbackURL {
                 startFallback(fallback, url: fallbackURL, at: target, pauseWhenReady: true)
             } else if fallbackSeekable {
+                seekRevision &+= 1
+                pendingSeek = target
                 fallback.seek(target)
             }
             return
         }
         reachedEnd = false
+        seekRevision &+= 1
+        let revision = seekRevision
+        pendingSeek = target
         elapsed = target
         let time = CMTime(seconds: elapsed, preferredTimescale: 600)
         let ticket = generation
         player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] completed in
-            guard completed else { return }
             Task { @MainActor in
-                guard let self, self.generation == ticket else { return }
-                self.frameRevision &+= 1
+                guard let self, self.generation == ticket, self.seekRevision == revision else { return }
+                self.pendingSeek = nil
+                if completed { self.frameRevision &+= 1 }
             }
         }
     }
@@ -290,6 +310,8 @@ final class VideoSession: ObservableObject {
     }
 
     private func detachNative() {
+        seekRevision &+= 1
+        pendingSeek = nil
         itemObservation?.invalidate()
         itemObservation = nil
         timeControlObservation?.invalidate()

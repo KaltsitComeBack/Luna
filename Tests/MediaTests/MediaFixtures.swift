@@ -38,8 +38,8 @@ enum MediaFixtures {
         guard CGImageDestinationFinalize(destination) else { throw FixtureError.cannotWriteImage }
     }
 
-    /// Twelve frames over one second, H.264 / BT.709, with no audio track.
-    static func sdrMovie(at url: URL) async throws {
+    /// H.264 / BT.709 at 12 fps, with no audio track.
+    static func sdrMovie(at url: URL, frameCount: Int = 12) async throws {
         let width = 128, height = 96
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let color: [String: String] = [
@@ -64,7 +64,7 @@ enum MediaFixtures {
         let pool = try XCTUnwrap(adaptor.pixelBufferPool)
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(15))
-        for i in 0..<12 {
+        for i in 0..<frameCount {
             while !input.isReadyForMoreMediaData {
                 guard writer.status == .writing else { throw writer.error ?? FixtureError.cannotWriteMovie }
                 guard clock.now < deadline else { throw FixtureError.encoderTimedOut }
@@ -73,13 +73,13 @@ enum MediaFixtures {
             var pixelBuffer: CVPixelBuffer?
             let status = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBuffer)
             guard status == kCVReturnSuccess, let pixelBuffer else { throw FixtureError.cannotFillBuffer }
-            try fill(pixelBuffer, shade: UInt8(50 + 10 * i))
+            try fill(pixelBuffer, shade: UInt8(50 + 10 * (i % 12)))
             let presentation = CMTime(value: Int64(i), timescale: 12)
             guard adaptor.append(pixelBuffer, withPresentationTime: presentation) else {
                 throw writer.error ?? FixtureError.cannotWriteMovie
             }
         }
-        writer.endSession(atSourceTime: CMTime(value: 1, timescale: 1))
+        writer.endSession(atSourceTime: CMTime(value: Int64(frameCount), timescale: 12))
         input.markAsFinished()
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? FixtureError.cannotWriteMovie }

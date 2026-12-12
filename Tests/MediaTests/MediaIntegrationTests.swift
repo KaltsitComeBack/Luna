@@ -73,6 +73,53 @@ final class MediaIntegrationTests: XCTestCase {
     }
 
     @MainActor
+    func testThreeSecondSeeksWhilePausedAndPlaying() async throws {
+        let url = try temporaryFile("seek.mov")
+        try await MediaFixtures.sdrMovie(at: url, frameCount: 144)
+        let session = VideoSession()
+        defer { session.close() }
+        session.open(url)
+        try await waitForPlayer(session)
+        XCTAssertTrue(session.isReady)
+        session.player.pause()
+
+        func waitForSeek(after revision: UInt64) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while session.frameRevision == revision && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertGreaterThan(session.frameRevision, revision)
+        }
+
+        var revision = session.frameRevision
+        session.seek(to: 1.5)
+        session.seek(by: 3)
+        session.seek(by: 3)
+        session.seek(by: -3)
+        try await waitForSeek(after: revision)
+        XCTAssertEqual(session.player.currentTime().seconds, 4.5, accuracy: 0.02)
+        XCTAssertEqual(session.player.timeControlStatus, .paused)
+
+        revision = session.frameRevision
+        session.seek(by: -3)
+        session.seek(by: -3)
+        try await waitForSeek(after: revision)
+        XCTAssertEqual(session.player.currentTime().seconds, 0, accuracy: 0.02)
+        revision = session.frameRevision
+        session.seek(to: session.duration - 1)
+        session.seek(by: 3)
+        try await waitForSeek(after: revision)
+        XCTAssertEqual(session.player.currentTime().seconds, session.duration, accuracy: 0.02)
+
+        session.togglePlayback()
+        revision = session.frameRevision
+        session.seek(by: 3)
+        try await waitForSeek(after: revision)
+        XCTAssertEqual(session.player.currentTime().seconds, 3, accuracy: 0.3)
+        XCTAssertNotEqual(session.player.timeControlStatus, .paused)
+    }
+
+    @MainActor
     func testCorruptMovieReportsFailureAndCloses() async throws {
         let url = try temporaryFile("invalid.mov")
         try Data("invalid movie".utf8).write(to: url)
