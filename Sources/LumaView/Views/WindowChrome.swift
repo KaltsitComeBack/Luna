@@ -37,6 +37,10 @@ final class ChromeEdge: ObservableObject {
         schedule(.seconds(3))
     }
 
+    func toggle() {
+        if visible { reset() } else { reveal() }
+    }
+
     func setEditing(_ value: Bool) {
         editing = value
         if value { timer?.invalidate(); timer = nil }
@@ -78,6 +82,7 @@ final class ChromeEdge: ObservableObject {
 final class WindowChrome: ObservableObject {
     let top = ChromeEdge()
     let bottom = ChromeEdge()
+    let left = ChromeEdge()
     @Published var fullScreen = false
     var video: VideoSession?
     var dragging = false
@@ -85,22 +90,26 @@ final class WindowChrome: ObservableObject {
     func move(at point: CGPoint) {
         top.move(at: point)
         bottom.move(at: point)
+        left.move(at: point)
     }
 
     func releaseMouse(at point: CGPoint?) {
         if let point {
             top.move(at: point, allowReveal: !dragging)
             bottom.move(at: point, allowReveal: !dragging)
+            left.move(at: point, allowReveal: !dragging)
         }
         dragging = false
         top.releasedMouse()
         bottom.releasedMouse()
+        left.releasedMouse()
     }
 
     func resignKey() {
         dragging = false
         top.reset()
         bottom.reset()
+        left.reset()
     }
 }
 

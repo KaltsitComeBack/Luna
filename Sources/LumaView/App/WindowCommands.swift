@@ -10,7 +10,7 @@ extension ViewerDelegate: NSMenuItemValidation {
     @objc private func copyFile() { model.copyFile() }
     @objc private func renameFile() { model.rename() }
     @objc private func reload() { model.refresh() }
-    @objc private func showBrowser() { model.showingBrowser.toggle() }
+    @objc private func showBrowser() { chrome.left.toggle() }
     @objc private func showToolbar() { chrome.top.reveal() }
     @objc private func showControls() { chrome.bottom.reveal() }
     @objc private func recognizeText() { model.images.recognizeText() }
@@ -36,7 +36,8 @@ extension ViewerDelegate: NSMenuItemValidation {
         case #selector(appearance(_:)):
             menuItem.state = menuItem.tag == UserDefaults.standard.integer(forKey: "appearance") ? .on : .off
         case #selector(showBrowser):
-            menuItem.state = model.showingBrowser ? .on : .off
+            menuItem.state = chrome.left.visible ? .on : .off
+            return model.selected != nil
         case #selector(showControls): return model.selected != nil
         case #selector(recognizeText): return model.images.canRecognizeText
         case #selector(showInfo):

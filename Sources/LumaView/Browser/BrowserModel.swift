@@ -13,9 +13,6 @@ final class BrowserModel: ObservableObject {
     @Published private(set) var revision = 0
     @Published var errorMessage: String?
     @Published var showingInfo = false
-    @Published var showingBrowser = UserDefaults.standard.object(forKey: "mediaSidebar") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(showingBrowser, forKey: "mediaSidebar") }
-    }
     let images = ImageControls()
     let livePhoto = LivePhotoSession()
     var selected: MediaFile? { files.indices.contains(index) ? files[index] : nil }

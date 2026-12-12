@@ -10,9 +10,7 @@ struct ViewerRoot: View {
     @StateObject private var inspector = MediaInspectorModel()
     @StateObject private var projection = PanoramaMode()
     @State private var targeted = false
-    @AppStorage("mediaSidebarWidth") private var sidebarWidth = 148.0
     @AppStorage("detailSidebarWidth") private var detailsWidth = 282.0
-    @GestureState private var leftDrag: CGFloat = 0
     @GestureState private var rightDrag: CGFloat = 0
 
     private struct Selection: Hashable {
@@ -30,29 +28,16 @@ struct ViewerRoot: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let left = model.showingBrowser && model.selected != nil
             let right = model.showingInfo
-            let detailsMax = min(390, max(235, geometry.size.width - (left ? 546 : 406)))
+            let detailsMax = min(390, max(235, geometry.size.width - 406))
             let details = bounded(detailsWidth - rightDrag, minimum: 235, maximum: detailsMax)
-            let sidebarMax = min(280, max(106, geometry.size.width - (right ? details + 412 : 406)))
-            let sidebar = bounded(sidebarWidth + leftDrag, minimum: 106, maximum: sidebarMax)
             HStack(spacing: 0) {
-                if left {
-                    MediaSidebar(model: model)
-                        .padding(.top, 48)
-                        .frame(width: sidebar)
-                        .frame(maxHeight: .infinity)
-                        .background(Color(nsColor: .controlBackgroundColor))
-                    SidebarDivider(name: "媒体栏宽度", width: sidebar) { delta in
-                        sidebarWidth = bounded(sidebar + delta, minimum: 106, maximum: sidebarMax)
-                    }
-                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                        .updating($leftDrag) { value, state, _ in state = value.translation.width }
-                        .onEnded { value in
-                            sidebarWidth = bounded(sidebarWidth + value.translation.width, minimum: 106, maximum: sidebarMax)
-                        })
-                }
                 stage.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .leading) {
+                        if model.selected != nil {
+                            FloatingMediaSidebar(model: model, edge: chrome.left)
+                        }
+                    }
                 if right {
                     SidebarDivider(name: "详细信息栏宽度", width: details) { delta in
                         detailsWidth = bounded(details + delta, minimum: 235, maximum: detailsMax)
@@ -107,7 +92,7 @@ struct ViewerRoot: View {
                     .padding(.leading, 76)
             }
             HoverBar(state: chrome.top, alignment: .top, height: 53) {
-                ViewerActions(model: model, images: model.images, projection: projection)
+                ViewerActions(model: model, images: model.images, projection: projection, sidebar: chrome.left)
                     .padding(.top, 8)
             }
         }
@@ -145,12 +130,13 @@ private struct ViewerActions: View {
     @ObservedObject var model: BrowserModel
     @ObservedObject var images: ImageControls
     @ObservedObject var projection: PanoramaMode
+    @ObservedObject var sidebar: ChromeEdge
 
     var body: some View {
         HStack(spacing: 4) {
             tool("打开文件或文件夹", icon: "folder") { model.openPanel() }
-            tool(model.showingBrowser ? "隐藏媒体栏" : "显示媒体栏", icon: "sidebar.left", selected: model.showingBrowser) {
-                model.showingBrowser.toggle()
+            tool(sidebar.visible ? "隐藏媒体栏" : "显示媒体栏", icon: "sidebar.left", selected: sidebar.visible) {
+                sidebar.toggle()
             }
             .disabled(model.selected == nil)
             if let item = model.selected {
@@ -203,35 +189,44 @@ private struct ViewerActions: View {
     }
 }
 
-private struct SidebarDivider: View {
+struct SidebarDivider: View {
     let name: String
     let width: CGFloat
+    var floating = false
     let adjust: (CGFloat) -> Void
     @State private var hovering = false
 
     var body: some View {
-        Rectangle()
-            .fill(Color(nsColor: .separatorColor))
-            .frame(width: 1)
-            .frame(width: 6)
-            .background(Color(nsColor: .windowBackgroundColor))
-            .contentShape(Rectangle())
-            .onHover { inside in
-                guard inside != hovering else { return }
-                hovering = inside
-                if inside { NSCursor.resizeLeftRight.push() }
-                else { NSCursor.pop() }
+        Group {
+            if floating {
+                Capsule().fill(.secondary.opacity(hovering ? 0.8 : 0.4))
+                    .frame(width: 3, height: 28)
+                    .frame(width: 10)
+                    .frame(maxHeight: .infinity)
+            } else {
+                Rectangle().fill(Color(nsColor: .separatorColor))
+                    .frame(width: 1)
+                    .frame(width: 6)
+                    .background(Color(nsColor: .windowBackgroundColor))
             }
-            .onDisappear { if hovering { NSCursor.pop() } }
-            .accessibilityElement()
-            .accessibilityLabel(name)
-            .accessibilityValue("\(Int(width.rounded()))")
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: adjust(12)
-                case .decrement: adjust(-12)
-                @unknown default: break
-                }
+        }
+        .contentShape(Rectangle())
+        .onHover { inside in
+            guard inside != hovering else { return }
+            hovering = inside
+            if inside { NSCursor.resizeLeftRight.push() }
+            else { NSCursor.pop() }
+        }
+        .onDisappear { if hovering { NSCursor.pop() } }
+        .accessibilityElement()
+        .accessibilityLabel(name)
+        .accessibilityValue("\(Int(width.rounded()))")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: adjust(12)
+            case .decrement: adjust(-12)
+            @unknown default: break
             }
+        }
     }
 }
