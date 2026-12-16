@@ -39,7 +39,9 @@ public enum MediaFolder {
                                              failure = error
                                              return false
                                          }) else { throw CocoaError(.fileReadUnknown) }
-        var files = [MediaFile]()
+        // Extract each name once. URL path decoding in the comparator otherwise
+        // repeats for both operands on every comparison.
+        var files: [(name: String, file: MediaFile)] = []
         var known = [String: MediaKind]()
         var unsupported = Set<String>()
         for case let url as URL in cursor {
@@ -52,14 +54,16 @@ public enum MediaFolder {
             }
             known[ext] = kind
             guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
-            files.append(MediaFile(url: url, kind: kind))
+            let file = MediaFile(url: url, kind: kind)
+            files.append((file.url.lastPathComponent, file))
         }
         if let failure { throw failure }
-        return files.sorted {
-            let a = $0.url.lastPathComponent, b = $1.url.lastPathComponent
-            let order = a.localizedStandardCompare(b)
-            return order == .orderedSame ? a < b : order == .orderedAscending
+        try Task.checkCancellation()
+        files.sort {
+            let order = $0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.name < $1.name : order == .orderedAscending
         }
+        return files.map(\.file)
     }
 
     public static func renamedURL(for source: URL, stem: String) throws -> URL {

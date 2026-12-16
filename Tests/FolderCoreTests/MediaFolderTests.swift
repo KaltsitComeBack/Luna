@@ -18,6 +18,23 @@ final class MediaFolderTests: XCTestCase {
         XCTAssertEqual(result.map(\.isVideo), [true, false])
     }
 
+    func testNaturalSortMatchesURLComparatorForMixedNames() throws {
+        let fs = FileManager.default
+        let folder = fs.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fs.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? fs.removeItem(at: folder) }
+        let names = ["照片 10.jpg", "照片 2.jpg", "a 20%.mov", "A 2%.MOV",
+                     "a 02%.mov", "A 001%.mov", "花#9.jpg", "花#20.jpg", "100%25.jpg"]
+        let urls = names.map { folder.appendingPathComponent($0, isDirectory: false) }
+        for url in urls { try Data().write(to: url) }
+        let expected = urls.map(\.standardizedFileURL).sorted {
+            let a = $0.lastPathComponent, b = $1.lastPathComponent
+            let order = a.localizedStandardCompare(b)
+            return order == .orderedSame ? a < b : order == .orderedAscending
+        }
+        XCTAssertEqual(try MediaFolder.contents(of: folder).map(\.url), expected)
+    }
+
     func testRenameKeepsExtensionAndDirectory() throws {
         let url = URL(fileURLWithPath: "/test/slide.01.heic")
         XCTAssertEqual(try MediaFolder.renamedURL(for: url, stem: "海边 02").path, "/test/海边 02.heic")
