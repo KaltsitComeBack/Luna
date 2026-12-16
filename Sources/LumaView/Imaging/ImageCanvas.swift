@@ -59,7 +59,7 @@ final class RasterCanvasView: NSView {
     private var requestedEdge = 0
     private var animated = false
     private var loadTask: Task<Void, Never>?
-    private var animationTask: Task<Void, Never>?
+    private var animation: GIFPlayback?
     private var detailTask: Task<Void, Never>?
     private var motionLayer: AVPlayerLayer?
     private var motionObservation: NSKeyValueObservation?
@@ -126,7 +126,7 @@ final class RasterCanvasView: NSView {
         stopTextRecognition()
         setMotionPlayer(nil)
         loadTask?.cancel()
-        animationTask?.cancel()
+        animation = nil
         detailTask?.cancel()
         url = nil
         bitmap = nil
@@ -184,16 +184,34 @@ final class RasterCanvasView: NSView {
     }
 
     private func animateGIF(_ file: URL, edge: Int) {
-        let frames = GIFFrames(url: file, edge: edge)
-        animationTask = Task { [weak self] in
-            while !Task.isCancelled, let (image, delay) = await frames.next() {
-                guard !Task.isCancelled, self?.url == file else { return }
-                self?.bitmap = image
-                self?.needsDisplay = true
-                do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
-                catch { return }
+        animation = GIFPlayback(frames: GIFFrames(url: file, edge: edge)) { [weak self] image in
+            self?.bitmap = image
+            self?.needsDisplay = true
+        }
+        updateAnimationVisibility()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
+                     NSWindow.didDeminiaturizeNotification] {
+            center.removeObserver(self, name: name, object: nil)
+            if let window {
+                center.addObserver(self, selector: #selector(windowVisibilityChanged(_:)), name: name, object: window)
             }
         }
+        updateAnimationVisibility()
+    }
+
+    @objc private func windowVisibilityChanged(_ notification: Notification) {
+        updateAnimationVisibility()
+    }
+
+    private func updateAnimationVisibility() {
+        guard let animation else { return }
+        guard let window else { animation.setVisible(false); return }
+        animation.setVisible(!window.isMiniaturized && window.occlusionState.contains(.visible))
     }
 
     private var backing: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1 }

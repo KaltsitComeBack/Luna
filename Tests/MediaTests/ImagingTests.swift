@@ -48,6 +48,33 @@ final class ImagingTests: XCTestCase {
         XCTAssertNil(end)
     }
 
+    @MainActor
+    func testHiddenGIFPausesAndResumesWithoutRestarting() async throws {
+        let url = scratchFile()
+        try XCTUnwrap(Data(base64Encoded: gifBytes)).write(to: url)
+        var count = 0
+        let playback = GIFPlayback(frames: GIFFrames(url: url, edge: 4)) { _ in count += 1 }
+        func waitForFrame(_ expected: Int) async throws {
+            let limit = ContinuousClock.now + .seconds(2)
+            while count < expected && ContinuousClock.now < limit {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            XCTAssertEqual(count, expected)
+        }
+        playback.setVisible(true)
+        try await waitForFrame(1)
+        playback.setVisible(false)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(count, 1)
+        playback.setVisible(true)
+        try await waitForFrame(2)
+        try await Task.sleep(for: .milliseconds(400))
+        playback.setVisible(false)
+        playback.setVisible(true)
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(count, 2)
+    }
+
     func testThumbnailReflectsReplacementAtSameURLAndHandlesCorruption() async throws {
         let url = scratchFile()
         try MediaFixtures.portraitJPEG(at: url)
