@@ -48,7 +48,7 @@ final class RasterCanvasView: NSView {
     private let spinner = NSProgressIndicator()
     private let message = NSTextField(labelWithString: "")
     private var url: URL?
-    private var bitmap: CGImage?
+    private(set) var bitmap: CGImage?
     private var original = CGSize.zero
     private var turns = 0
     private var fitted = true
@@ -56,7 +56,8 @@ final class RasterCanvasView: NSView {
     private var pan = CGPoint.zero
     private var dragStart: CGPoint?
     private var lastPublished: Int?
-    private var requestedEdge = 0
+    private var displayedEdge = 0
+    private var pendingEdge: Int?
     private var animated = false
     private var loadTask: Task<Void, Never>?
     private var animation: GIFPlayback?
@@ -115,7 +116,7 @@ final class RasterCanvasView: NSView {
             self.bitmap = first
             self.original = raster.pixels
             self.animated = raster.isAnimatedGIF
-            self.requestedEdge = edge
+            self.displayedEdge = edge
             self.refresh()
             self.syncTextControls()
             if self.animated { self.animateGIF(newURL, edge: edge) }
@@ -134,7 +135,8 @@ final class RasterCanvasView: NSView {
         animated = false
         dragStart = nil
         lastPublished = nil
-        requestedEdge = 0
+        displayedEdge = 0
+        pendingEdge = nil
         spinner.stopAnimation(nil)
         needsDisplay = true
         syncTextControls()
@@ -281,14 +283,22 @@ final class RasterCanvasView: NSView {
         let sourceEdge = max(original.width, original.height)
         let decodeCap = RasterDecoder.decodeEdge(for: original, requested: RasterDecoder.largestDisplayEdge)
         let desired = min(CGFloat(decodeCap), sourceEdge * scale)
-        guard desired > CGFloat(requestedEdge) else { return }
-        let edge = [3072, 4096, 6144, 8192].first { CGFloat($0) >= desired } ?? 8192
-        requestedEdge = edge
+        let target = desired > CGFloat(displayedEdge)
+            ? [3072, 4096, 6144, 8192].first { CGFloat($0) >= desired } : nil
+        guard pendingEdge != target else { return }
         detailTask?.cancel()
+        pendingEdge = target
+        guard let edge = target else { detailTask = nil; return }
+        // At native resolution no further zoom can require a higher tier.
+        let delay: Duration = desired >= CGFloat(decodeCap) ? .milliseconds(40) : .milliseconds(100)
         detailTask = Task { [weak self] in
-            do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
+            do { try await Task.sleep(for: delay) } catch { return }
             let raster = await ImagePipeline.shared.image(url, edge: edge)
-            guard !Task.isCancelled, let self, self.url == url, let higher = raster?.image else { return }
+            guard !Task.isCancelled, let self, self.url == url, self.pendingEdge == edge else { return }
+            self.pendingEdge = nil
+            self.detailTask = nil
+            guard let higher = raster?.image else { return }
+            self.displayedEdge = edge
             self.bitmap = higher
             self.needsDisplay = true
         }

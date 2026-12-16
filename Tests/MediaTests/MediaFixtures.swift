@@ -12,13 +12,13 @@ enum MediaFixtures {
     }
 
     /// A landscape raster with EXIF orientation 6 has portrait display dimensions.
-    static func portraitJPEG(at url: URL) throws {
+    static func portraitJPEG(at url: URL, width: Int = 32, height: Int = 16) throws {
         let context = try XCTUnwrap(CGContext(
-            data: nil, width: 32, height: 16, bitsPerComponent: 8, bytesPerRow: 128,
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
         ))
         context.setFillColor(red: 0.25, green: 0.5, blue: 0.75, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: 32, height: 16))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         let image = try XCTUnwrap(context.makeImage())
         let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(
             url as CFURL, UTType.jpeg.identifier as CFString, 1, nil

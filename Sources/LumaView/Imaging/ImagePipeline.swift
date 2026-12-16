@@ -8,6 +8,8 @@ private struct RasterRequest: Hashable {
     let revision: UInt64
     var video = false
 
+    var key: NSString { "\(revision)/\(edge)/\(video)/\(url.path)" as NSString }
+
     func decode() async -> MediaRaster? {
         if url.pathExtension.lowercased() == "livp" {
             return autoreleasepool {
@@ -65,24 +67,44 @@ private final class RasterCacheEntry: NSObject {
 /// NSCache is thread-safe. File attributes and decoding run on the limited worker lanes.
 private final class VersionedRasterCache: @unchecked Sendable {
     private let entries = NSCache<NSString, RasterCacheEntry>()
+    private let normalBudget: Int
+    private let lock = NSLock()
+    private var revision: UInt64 = 0
 
     init(mebibytes: Int, count: Int) {
-        entries.totalCostLimit = mebibytes * 1024 * 1024
+        normalBudget = mebibytes * 1024 * 1024
+        entries.totalCostLimit = normalBudget
         entries.countLimit = count
     }
 
-    func read(_ request: RasterRequest) async -> MediaRaster? {
-        let key = "\(request.revision)/\(request.edge)/\(request.video)/\(request.url.path)" as NSString
+    func configure(revision: UInt64, constrained: Bool) {
+        lock.withLock {
+            if revision != self.revision { entries.removeAllObjects() }
+            self.revision = revision
+            entries.totalCostLimit = constrained ? normalBudget / 4 : normalBudget
+        }
+    }
+
+    func cached(_ request: RasterRequest) async -> MediaRaster? {
+        guard let entry = entries.object(forKey: request.key),
+              entry.stamp == FileStamp(url: request.url) else { return nil }
+        return entry.value
+    }
+
+    func read(_ request: RasterRequest) async -> (MediaRaster?, FileStamp?) {
         let stamp = FileStamp(url: request.url)
-        if let stamp, let entry = entries.object(forKey: key), entry.stamp == stamp {
-            return entry.value
+        if let stamp, let entry = entries.object(forKey: request.key), entry.stamp == stamp {
+            return (entry.value, nil)
         }
-        guard let decoded = await request.decode() else { return nil }
-        if let stamp {
-            let cost = decoded.image.map { $0.bytesPerRow * $0.height } ?? 1
-            entries.setObject(RasterCacheEntry(stamp, decoded), forKey: key, cost: cost)
+        return (await request.decode(), stamp)
+    }
+
+    func store(_ value: MediaRaster, stamp: FileStamp, for request: RasterRequest) {
+        let cost = value.image.map { $0.bytesPerRow * $0.height } ?? 1
+        lock.withLock {
+            guard request.revision == revision, cost <= entries.totalCostLimit else { return }
+            entries.setObject(RasterCacheEntry(stamp, value), forKey: request.key, cost: cost)
         }
-        return decoded
     }
 }
 
@@ -90,7 +112,7 @@ private final class VersionedRasterCache: @unchecked Sendable {
 private actor DecodeLane {
     private typealias Reply = CheckedContinuation<MediaRaster?, Never>
     private let limit: Int
-    private let cache: VersionedRasterCache
+    nonisolated let cache: VersionedRasterCache
     private let reservesDisplaySlot: Bool
     private var running = Set<RasterRequest>()
     private var foregroundRequests = Set<RasterRequest>()
@@ -104,6 +126,10 @@ private actor DecodeLane {
     }
 
     func value(_ request: RasterRequest, foreground: Bool) async -> MediaRaster? {
+        // A warm frame can be returned even when both workers are still decoding
+        // previous selections. Validate its stamp off the actor before bypassing the queue.
+        if foreground, running.count >= limit, !running.contains(request),
+           let hit = await cache.cached(request) { return hit }
         let id = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -146,15 +172,17 @@ private actor DecodeLane {
             running.insert(request)
             let priority: TaskPriority = foreground || !reservesDisplaySlot ? .userInitiated : .utility
             Task.detached(priority: priority) { [cache] in
-                let result = await cache.read(request)
-                await self.finish(request, result)
+                let (result, stamp) = await cache.read(request)
+                await self.finish(request, result, stamp: stamp)
             }
         }
     }
 
-    private func finish(_ request: RasterRequest, _ result: MediaRaster?) {
+    private func finish(_ request: RasterRequest, _ result: MediaRaster?, stamp: FileStamp?) {
         running.remove(request)
         if let listeners = replies.removeValue(forKey: request) {
+            // ImageIO may finish after every client has moved on. Only retain wanted frames.
+            if let result, let stamp { cache.store(result, stamp: stamp, for: request) }
             for continuation in listeners.values { continuation.resume(returning: result) }
         }
         schedule()
@@ -166,21 +194,56 @@ final class ImagePipeline {
     static let shared = ImagePipeline()
     private let display = DecodeLane(limit: 2, reservesDisplaySlot: true, cache: VersionedRasterCache(mebibytes: 256, count: 24))
     private let thumbnails = DecodeLane(limit: 3, cache: VersionedRasterCache(mebibytes: 48, count: 768))
-    private var preloadTasks: [Task<Void, Never>] = []
+    private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical], queue: .main)
+    private var constrained = false
+    private var preloadTask: Task<Void, Never>?
+    private var lastPreload: ContinuousClock.Instant?
     private var revision: UInt64 = 0
     static let previewEdge = 2048
+
+    init() {
+        pressure.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.updateMemoryPressure(self.pressure.data)
+            }
+        }
+        pressure.activate()
+    }
+
+    deinit { pressure.cancel() }
+
+    func updateMemoryPressure(_ level: DispatchSource.MemoryPressureEvent) {
+        constrained = !level.intersection([.warning, .critical]).isEmpty
+        if constrained { invalidate() }
+        else { configureCaches() }
+    }
+
+    private func configureCaches() {
+        display.cache.configure(revision: revision, constrained: constrained)
+        thumbnails.cache.configure(revision: revision, constrained: constrained)
+    }
 
     // Fence both cache hits and in-flight requests from before a manual reload.
     func invalidate() {
         preload([])
         revision &+= 1
+        configureCaches()
     }
 
     /// The preview is shared with the viewer's first paint. Only the two adjacent stills are requested.
     func preload(_ urls: [URL]) {
-        preloadTasks.forEach { $0.cancel() }
-        preloadTasks = urls.prefix(2).map { url in
-            Task(priority: .utility) { [revision] in
+        preloadTask?.cancel()
+        guard !urls.isEmpty, !constrained else { lastPreload = nil; return }
+        let now = ContinuousClock.now
+        let rapid = lastPreload.map { now - $0 < .milliseconds(90) } ?? false
+        lastPreload = now
+        preloadTask = Task(priority: .utility) { [display, revision] in
+            for (index, url) in urls.prefix(2).enumerated() {
+                if rapid && index == 1 {
+                    do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+                }
+                guard !Task.isCancelled else { return }
                 _ = await display.value(RasterRequest(url: url, edge: Self.previewEdge, revision: revision), foreground: false)
             }
         }

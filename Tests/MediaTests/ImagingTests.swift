@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import XCTest
@@ -106,6 +107,77 @@ final class ImagingTests: XCTestCase {
         let small = await ImagePipeline.shared.thumbnail(url, video: false)
         XCTAssertNil(replaced)
         XCTAssertNil(small)
+    }
+
+    @MainActor
+    func testZoomReversalCancelsDetailAndCanRequestItAgain() async throws {
+        _ = NSApplication.shared
+        let url = scratchFile()
+        try MediaFixtures.portraitJPEG(at: url, width: 3200, height: 1600)
+        let canvas = RasterCanvasView(frame: NSRect(x: 0, y: 0, width: 500, height: 400))
+        defer { canvas.close() }
+        func waitForHeight(_ height: Int) async throws {
+            let end = ContinuousClock.now + .seconds(3)
+            while canvas.bitmap?.height != height && ContinuousClock.now < end {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            XCTAssertEqual(canvas.bitmap?.height, height)
+        }
+        canvas.open(url)
+        try await waitForHeight(2048)
+        canvas.zoom(to: 1)
+        canvas.fit()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(canvas.bitmap?.height, 2048)
+        canvas.zoom(to: 1)
+        try await waitForHeight(3200)
+        XCTAssertEqual(canvas.bitmap?.width, 1600)
+    }
+
+    @MainActor
+    func testMemoryPressureEvictsImagesAndThumbnailsWithoutBreakingDisplay() async throws {
+        let url = scratchFile()
+        try MediaFixtures.portraitJPEG(at: url)
+        let pipeline = ImagePipeline()
+        let preview = await pipeline.image(url, edge: 2048)
+        let small = await pipeline.thumbnail(url, video: false)
+        let old = try XCTUnwrap(preview?.image)
+        let oldSmall = try XCTUnwrap(small?.image)
+        pipeline.updateMemoryPressure(.warning)
+        let refreshed = await pipeline.image(url, edge: 2048)
+        let thumbnail = await pipeline.thumbnail(url, video: false)
+        let current = try XCTUnwrap(refreshed?.image)
+        XCTAssertFalse(current === old)
+        XCTAssertFalse(try XCTUnwrap(thumbnail?.image) === oldSmall)
+        pipeline.updateMemoryPressure(.normal)
+        let cached = await pipeline.image(url, edge: 2048)
+        XCTAssertTrue(cached?.image === current)
+        pipeline.updateMemoryPressure(.critical)
+        let after = await pipeline.image(url, edge: 2048)
+        XCTAssertFalse(try XCTUnwrap(after?.image) === current)
+    }
+
+    @MainActor
+    func testBurstFinishesOnLastPhotoAndReusesWarmPreview() async throws {
+        _ = NSApplication.shared
+        let first = scratchFile()
+        let last = scratchFile()
+        try MediaFixtures.portraitJPEG(at: first)
+        try MediaFixtures.portraitJPEG(at: last, width: 96, height: 64)
+        let cached = await ImagePipeline.shared.image(last, edge: ImagePipeline.previewEdge)
+        let expected = try XCTUnwrap(cached?.image)
+        let canvas = RasterCanvasView(frame: NSRect(x: 0, y: 0, width: 500, height: 400))
+        defer { canvas.close() }
+        for _ in 0..<10 {
+            canvas.open(first)
+            canvas.open(last)
+        }
+        let end = ContinuousClock.now + .seconds(3)
+        while canvas.bitmap == nil && ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(canvas.bitmap === expected)
+        XCTAssertEqual(canvas.bitmap?.height, 96)
     }
 
     func testConcurrentDisplayRequestsReuseTheSameBitmap() async throws {

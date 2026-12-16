@@ -105,17 +105,18 @@ final class BrowserModel: ObservableObject {
 
     func select(_ position: Int) {
         guard files.indices.contains(position), index != position else { return }
+        let direction = position < index ? -1 : 1
         index = position
         updateLivePhoto()
-        preload()
+        preload(direction: direction)
     }
 
     private func updateLivePhoto() {
         livePhoto.select(selected?.isLivePhoto == true ? selected?.url : nil)
     }
 
-    private func preload() {
-        let neighbors = [index + 1, index - 1].compactMap { position -> URL? in
+    private func preload(direction: Int = 1) {
+        let neighbors = [index + direction, index - direction].compactMap { position -> URL? in
             guard files.indices.contains(position), files[position].kind == .image else { return nil }
             return files[position].url
         }
