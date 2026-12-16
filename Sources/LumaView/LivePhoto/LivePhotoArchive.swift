@@ -23,15 +23,17 @@ enum LivePhotoArchive {
         return try stillSource(zip.read(zip.pair().still))
     }
 
-    static func open(_ url: URL) throws -> LivePhotoContents {
+    static func openStill(_ url: URL) throws -> LivePhotoContents {
         let zip = try Archive(url)
         let pair = try zip.pair()
         let stillBytes = try zip.read(pair.still)
+        try Task.checkCancellation()
         let source = try stillSource(stillBytes)
         let type = CGImageSourceGetType(source) as String?
         let index = CGImageSourceGetPrimaryImageIndex(source)
-        let hasGainMap = CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, index, kCGImageAuxiliaryDataTypeHDRGainMap) != nil
-            || hasToneMapBrand(stillBytes)
+        let hasGainMap = hasToneMapBrand(stillBytes)
+            || CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, index, kCGImageAuxiliaryDataTypeHDRGainMap) != nil
+        try Task.checkCancellation()
         let directory = LivePhotoContents.root.appendingPathComponent("\(getpid())-\(UUID().uuidString)", isDirectory: true)
         let manager = FileManager.default
         try manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -39,9 +41,11 @@ enum LivePhotoArchive {
         let motion = directory.appendingPathComponent("motion." + pair.motion.extensionName)
         do {
             try stillBytes.write(to: still)
-            try zip.read(pair.motion).write(to: motion)
             try Task.checkCancellation()
-            return LivePhotoContents(directory: directory, still: still, motion: motion, hasGainMap: hasGainMap)
+            // The original handle keeps the pair together even if the path is replaced.
+            return LivePhotoContents(directory: directory, still: still, motion: motion, hasGainMap: hasGainMap) {
+                try zip.read(pair.motion)
+            }
         } catch {
             try? manager.removeItem(at: directory)
             throw error
@@ -77,12 +81,21 @@ final class LivePhotoContents: Sendable {
     let still: URL
     let motion: URL
     let hasGainMap: Bool
+    private let readMotion: @Sendable () throws -> Data
 
-    init(directory: URL, still: URL, motion: URL, hasGainMap: Bool) {
+    fileprivate init(directory: URL, still: URL, motion: URL, hasGainMap: Bool,
+                     readMotion: @escaping @Sendable () throws -> Data) {
         self.directory = directory
         self.still = still
         self.motion = motion
         self.hasGainMap = hasGainMap
+        self.readMotion = readMotion
+    }
+
+    func prepareMotion() throws {
+        let data = try readMotion()
+        try Task.checkCancellation()
+        try data.write(to: motion, options: .atomic)
     }
 
     deinit { try? FileManager.default.removeItem(at: directory) }
@@ -180,6 +193,7 @@ private struct Archive {
         let start = entry.offset + 30 + UInt64(header.little(26, 2) + header.little(28, 2))
         guard start + UInt64(entry.packedSize) <= directoryOffset else { throw Problem.invalidArchive }
         let packed = try Self.bytes(handle, offset: start, count: entry.packedSize)
+        try Task.checkCancellation()
         let output: Data
         switch entry.method {
         case 0: output = packed

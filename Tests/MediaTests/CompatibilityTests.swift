@@ -110,7 +110,7 @@ final class CompatibilityTests: XCTestCase {
         for (stem, dimensions) in [("2026-04-11 160452", CGSize(width: 3024, height: 4032)),
                                    ("IMG_20261204_085629", CGSize(width: 3072, height: 4096))] {
             let archive = directory.appendingPathComponent(stem + ".livp")
-            let contents = try LivePhotoArchive.open(archive)
+            let contents = try LivePhotoArchive.openStill(archive)
             XCTAssertTrue(contents.hasGainMap, stem)
             let source = try XCTUnwrap(RasterDecoder.source(contents.still))
             XCTAssertEqual(CGImageSourceGetType(source) as String?, UTType.heic.identifier)
@@ -121,6 +121,8 @@ final class CompatibilityTests: XCTestCase {
             XCTAssertTrue(report.summary.contains { $0.key == "相机型号" }, stem)
             let thumbnail = await ImagePipeline.shared.thumbnail(archive, video: false)
             XCTAssertEqual(thumbnail?.pixels, dimensions)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: contents.motion.path))
+            try contents.prepareMotion()
             let poster = await ImagePipeline.shared.thumbnail(contents.motion, video: true)
             XCTAssertNotNil(poster?.image, stem)
         }
