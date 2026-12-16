@@ -62,6 +62,25 @@ final class ImagingTests: XCTestCase {
         XCTAssertNil(unreadable)
     }
 
+    func testAtomicReplacementWithIdenticalSizeAndTimestampInvalidatesBothCaches() async throws {
+        let url = scratchFile()
+        let data = try XCTUnwrap(Data(base64Encoded: gifBytes))
+        let attributes: [FileAttributeKey: Any] = [.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)]
+        try data.write(to: url)
+        try FileManager.default.setAttributes(attributes, ofItemAtPath: url.path)
+        let display = await ImagePipeline.shared.image(url, edge: 2048)
+        let thumbnail = await ImagePipeline.shared.thumbnail(url, video: false)
+        XCTAssertNotNil(display?.image)
+        XCTAssertNotNil(thumbnail?.image)
+
+        try Data(repeating: 0, count: data.count).write(to: url, options: .atomic)
+        try FileManager.default.setAttributes(attributes, ofItemAtPath: url.path)
+        let replaced = await ImagePipeline.shared.image(url, edge: 2048)
+        let small = await ImagePipeline.shared.thumbnail(url, video: false)
+        XCTAssertNil(replaced)
+        XCTAssertNil(small)
+    }
+
     func testConcurrentDisplayRequestsReuseTheSameBitmap() async throws {
         let url = scratchFile()
         try MediaFixtures.portraitJPEG(at: url)

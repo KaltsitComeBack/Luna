@@ -46,14 +46,16 @@ final class BrowserModel: ObservableObject {
         scan = Task {
             defer { if generation == ticket { loading = false } }
             do {
-                let resource = try await Task.detached(priority: .userInitiated) {
-                    try url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
+                let initial = try await Task.detached(priority: .userInitiated) { () throws -> MediaFile? in
+                    let resource = try url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
+                    if resource.isDirectory == true { return nil }
+                    guard resource.isRegularFile == true, let file = MediaFile(url: url) else {
+                        throw FolderError.unsupported
+                    }
+                    return file
                 }.value
                 try Task.checkCancellation()
-                let isFolder = resource.isDirectory == true
-                let initial = isFolder ? nil : MediaFile(url: url)
-                guard isFolder || (initial != nil && resource.isRegularFile == true) else { throw FolderError.unsupported }
-                let directory = isFolder ? url : url.deletingLastPathComponent()
+                let directory = initial == nil ? url : url.deletingLastPathComponent()
                 let sameFolder = folder?.standardizedFileURL == directory.standardizedFileURL
                 if !sameFolder {
                     files = initial.map { [$0] } ?? []
@@ -64,16 +66,24 @@ final class BrowserModel: ObservableObject {
                 }
                 folder = directory
                 updateLivePhoto()
-                let worker = Task.detached(priority: .userInitiated) { try MediaFolder.contents(of: directory) }
-                let entries = try await withTaskCancellationHandler {
+                let candidate = selected
+                let worker = Task.detached(priority: .userInitiated) {
+                    var entries = try MediaFolder.contents(of: directory)
+                    // Preserve an explicitly opened hidden file across refreshes, but never
+                    // resurrect a removed file from the URL's prefetched resource values.
+                    if let candidate, !entries.contains(candidate) {
+                        let file = URL(fileURLWithPath: candidate.url.path, isDirectory: false)
+                        if let flags = try? file.resourceValues(forKeys: [.isRegularFileKey, .isHiddenKey]),
+                           flags.isRegularFile == true, flags.isHidden == true || file.lastPathComponent.hasPrefix(".") {
+                            entries.append(candidate)
+                        }
+                    }
+                    return entries
+                }
+                let listing = try await withTaskCancellationHandler {
                     try await worker.value
                 } onCancel: { worker.cancel() }
                 try Task.checkCancellation()
-                // A direct Finder open may point to a hidden file which enumeration skips.
-                var listing = entries
-                if let initial, initial.url.lastPathComponent.hasPrefix("."), !listing.contains(initial) {
-                    listing.append(initial)
-                }
                 let anchor = preferred ?? selected?.url
                 files = listing
                 index = listing.firstIndex { $0.url == anchor } ?? min(max(fallback, 0), max(0, listing.count - 1))
@@ -88,6 +98,7 @@ final class BrowserModel: ObservableObject {
     func refresh() {
         guard let folder else { return }
         livePhoto.select(nil)
+        ImagePipeline.shared.invalidate()
         revision &+= 1
         open(folder, fallback: index)
     }

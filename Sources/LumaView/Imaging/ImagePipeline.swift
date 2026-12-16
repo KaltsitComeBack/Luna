@@ -1,9 +1,11 @@
 import AVFoundation
+import Darwin
 import Foundation
 
 private struct RasterRequest: Hashable {
     let url: URL
     let edge: Int
+    let revision: UInt64
     var video = false
 
     func decode() async -> MediaRaster? {
@@ -30,14 +32,24 @@ private struct RasterRequest: Hashable {
 }
 
 private struct FileStamp: Equatable {
-    let modification: Date
-    let size: Int
+    let device: dev_t
+    let inode: ino_t
+    let size: off_t
+    let modified: Duration
+    let changed: Duration
 
     init?(url: URL) {
-        guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
-              let date = values.contentModificationDate, let bytes = values.fileSize else { return nil }
-        modification = date
-        size = bytes
+        // One fresh lookup also catches atomic replacements that preserve size and mtime.
+        var info = stat()
+        guard url.withUnsafeFileSystemRepresentation({ path in
+            guard let path else { return false }
+            return stat(path, &info) == 0
+        }) else { return nil }
+        device = info.st_dev
+        inode = info.st_ino
+        size = info.st_size
+        modified = .seconds(info.st_mtimespec.tv_sec) + .nanoseconds(info.st_mtimespec.tv_nsec)
+        changed = .seconds(info.st_ctimespec.tv_sec) + .nanoseconds(info.st_ctimespec.tv_nsec)
     }
 }
 
@@ -60,9 +72,8 @@ private final class VersionedRasterCache: @unchecked Sendable {
     }
 
     func read(_ request: RasterRequest) async -> MediaRaster? {
-        let key = "\(request.edge)/\(request.video)/\(request.url.path)" as NSString
-        // A fresh URL avoids reusing prefetched resource values after an external edit.
-        let stamp = FileStamp(url: URL(fileURLWithPath: request.url.path))
+        let key = "\(request.revision)/\(request.edge)/\(request.video)/\(request.url.path)" as NSString
+        let stamp = FileStamp(url: request.url)
         if let stamp, let entry = entries.object(forKey: key), entry.stamp == stamp {
             return entry.value
         }
@@ -156,23 +167,30 @@ final class ImagePipeline {
     private let display = DecodeLane(limit: 2, reservesDisplaySlot: true, cache: VersionedRasterCache(mebibytes: 256, count: 24))
     private let thumbnails = DecodeLane(limit: 3, cache: VersionedRasterCache(mebibytes: 48, count: 768))
     private var preloadTasks: [Task<Void, Never>] = []
+    private var revision: UInt64 = 0
     static let previewEdge = 2048
+
+    // Fence both cache hits and in-flight requests from before a manual reload.
+    func invalidate() {
+        preload([])
+        revision &+= 1
+    }
 
     /// The preview is shared with the viewer's first paint. Only the two adjacent stills are requested.
     func preload(_ urls: [URL]) {
         preloadTasks.forEach { $0.cancel() }
         preloadTasks = urls.prefix(2).map { url in
-            Task(priority: .utility) {
-                _ = await display.value(RasterRequest(url: url, edge: Self.previewEdge), foreground: false)
+            Task(priority: .utility) { [revision] in
+                _ = await display.value(RasterRequest(url: url, edge: Self.previewEdge, revision: revision), foreground: false)
             }
         }
     }
 
     func image(_ url: URL, edge: Int) async -> MediaRaster? {
-        await display.value(RasterRequest(url: url, edge: edge), foreground: true)
+        await display.value(RasterRequest(url: url, edge: edge, revision: revision), foreground: true)
     }
 
     func thumbnail(_ url: URL, video: Bool) async -> MediaRaster? {
-        await thumbnails.value(RasterRequest(url: url, edge: 256, video: video), foreground: false)
+        await thumbnails.value(RasterRequest(url: url, edge: 256, revision: revision, video: video), foreground: false)
     }
 }
