@@ -69,6 +69,7 @@ open "$HOME/Applications/Luna.app"
 | 模块 | 工程中已实现 | 当前边界 |
 | --- | --- | --- |
 | 图片 | ImageIO 解码、EXIF 方向、分级预览、色彩配置随 CGImage 传递、Retina 像素缩放、GIF 逐帧播放 | JPEG、PNG、HEIC、WebP、TIFF、BMP、GIF 及 RAW 的可解码范围随系统而变。多页 TIFF 取主图，动画 WebP 取静态预览 |
+| SVG | 支持静态 SVG、透明背景和缩略图。适应窗口时可放大，缩放时按需重新绘制。详情显示原始尺寸与 viewBox | ⌘1 按 AppKit 解析的逻辑尺寸显示。字体和效果取决于系统渲染支持，动画与交互不播放 |
 | 大文件 | 画布与缩略图独立队列，合并重复请求，相邻两张静态图片预加载；NAS 扫描在后台进行 | 单张静态显示最多 3200 万像素、长边最多 8192 像素；超过上限的图片可按原图尺寸缩放，极细节仍来自采样图。目录完整排序后才有前后导航 |
 | 视频 | AVFoundation、AVPlayer 与 AVPlayerLayer 直接连接，由系统选择解码路径；保留系统对 HDR/SDR 与逐帧元数据的处理 | 系统可播的格式优先走原生路径。AVI、FLV、WMV 及部分 MP4 可在原生拒播后使用可选的 VLC 3。 [安装配置与兼容性实测](Tests/VideoCompatibility/Report.md) |
 | 360° 全景 | 全幅单目等距柱状照片和视频。元数据自动识别，也可从顶部全景菜单切换。支持拖动、捏合或滚轮缩放和重置 | DJI 8K 经 AVFoundation 同一路播放会话输出到 Metal。普通视频继续走系统画面。 |

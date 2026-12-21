@@ -14,7 +14,8 @@ enum PanoramaMetadata {
     }
 
     static func sphericalImage(_ url: URL) -> Bool {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+        guard url.pathExtension.lowercased() != "svg",
+              let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               let metadata = CGImageSourceCopyMetadataAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), nil)
         else { return false }
         let key = "http://ns.google.com/photos/1.0/panorama/"

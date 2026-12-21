@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct MediaRaster {
     let image: CGImage?
     var pixels: CGSize = .zero
+    var scalable = false
     var isAnimatedGIF = false
     var duration: Double?
 }
@@ -15,10 +16,11 @@ enum RasterDecoder {
     static let pixelBudget: CGFloat = 32_000_000
 
     /// Bounds a decode by the long edge and by area, including square panoramas/scans.
-    static func decodeEdge(for size: CGSize, requested: Int) -> Int {
+    static func decodeEdge(for size: CGSize, requested: Int, scalable: Bool = false) -> Int {
         guard size.width > 0, size.height > 0 else { return max(1, min(4096, requested)) }
-        let ratio = min(1, sqrt(pixelBudget / (size.width * size.height)))
-        let target = max(size.width, size.height) * ratio
+        let longest = max(size.width, size.height)
+        let areaLimit = sqrt(pixelBudget / (min(size.width, size.height) / longest))
+        let target = scalable ? areaLimit : min(longest, areaLimit)
         return max(1, Int(min(CGFloat(min(largestDisplayEdge, requested)), target)))
     }
 
@@ -38,6 +40,7 @@ enum RasterDecoder {
     }
 
     static func still(_ url: URL, edge: Int) -> MediaRaster? {
+        if url.pathExtension.lowercased() == "svg" { return SVGDecoder.render(url, edge: edge) }
         guard let source = source(url) else { return nil }
         return still(source, edge: edge)
     }

@@ -88,3 +88,15 @@ shasum -a 256 "/path/to/media-fixtures/"* > .build/media-compatibility/sha256.tx
 ```
 
 本轮使用 ExifTool 13.59、本机 `file`／`sips`、ImageIO 和 AVFoundation。ExifTool 和 SHA-256 的本地导出可对照 `.build/media-compatibility/exif.json` 和 `.build/media-compatibility/sha256.txt`。码流抽样上限为每 HEVC 轨起始 120 个样本，未命中表示该窗口未发现。每次更改解码、信息面板或播放代码后，运行上面的对应检查，为改动涉及的矩阵项补记构建提交、系统、显示模式、文件哈希、预期值、实际结果及修复状态。原片留在外置盘。派生媒体只用于当次临时检查，结束后清理。仓库只保存测试逻辑和基线记录。
+
+## 静态 SVG 实机复测 · 2026-12-21
+
+使用 Xcode 27.3 构建的 arm64 Release 包，通过系统打开事件读取外置盘原图，再按方向键切换。三张图的宽度均为 180 mm。AppKit 负责静态绘制，画布按现有分级解码预算请求更高分辨率。
+
+| 文件 | viewBox | 窗口检查 |
+| --- | --- | --- |
+| Fig2_Annotation.svg | 0 0 1200 1148 | 分支路径、分类图例、下方四个模型可见 |
+| Fig4_Segmentation.svg | 0 0 1500 1310 | 三组箱线图、散点、坐标轴与标签可见 |
+| Fig5_Structure.svg | 0 0 1200 705 | 表格、置信区间、β 下标可见，详情显示 180mm × 105.75mm 和 viewBox |
+
+损坏 SVG 显示「无法读取图片」，可以继续切换至 PNG、无声 MOV 和 PNG。未做逐像素对照，未验证外部资源、动画或交互。

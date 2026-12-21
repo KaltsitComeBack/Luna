@@ -5,6 +5,23 @@ import UniformTypeIdentifiers
 extension MetadataReader {
     func image(_ url: URL, file: MediaReport) -> MediaReport {
         var report = file
+        if url.pathExtension.lowercased() == "svg" {
+            let header = SVGHeader()
+            guard let parser = XMLParser(contentsOf: url) else { return report }
+            parser.delegate = header
+            parser.externalEntityResolvingPolicy = .never
+            _ = parser.parse()
+            guard let attributes = header.attributes else {
+                report.notes.append("无法读取 SVG 图像属性。")
+                return report
+            }
+            report.add("图像", "格式", "SVG")
+            if let width = attributes["width"], let height = attributes["height"] {
+                report.add("图像", "画布尺寸", "\(width) × \(height)")
+            }
+            report.add("图像", "viewBox", attributes["viewBox"])
+            return report
+        }
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard !Task.isCancelled,
               let source = CGImageSourceCreateWithURL(url as CFURL, options),
@@ -83,5 +100,15 @@ extension MetadataReader {
             }
         }
         return report
+    }
+}
+
+private final class SVGHeader: NSObject, XMLParserDelegate {
+    var attributes: [String: String]?
+
+    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
+                qualifiedName qName: String?, attributes attributeDict: [String: String]) {
+        if elementName == "svg" { attributes = attributeDict }
+        parser.abortParsing()
     }
 }

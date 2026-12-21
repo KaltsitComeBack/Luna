@@ -26,7 +26,7 @@ final class BrowserModel: ObservableObject {
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.image, .movie, .video, .folder,
+        panel.allowedContentTypes = [.image, .svg, .movie, .video, .folder,
             UTType(importedAs: "local.lumaview.livp"), UTType(importedAs: "com.adobe.flash.video")]
             + ["livp", "avi", "wmv", "flv"].compactMap { UTType(filenameExtension: $0) }
         panel.prompt = "打开"

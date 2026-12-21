@@ -58,6 +58,7 @@ final class RasterCanvasView: NSView {
     private var lastPublished: Int?
     private var displayedEdge = 0
     private var pendingEdge: Int?
+    private var scalable = false
     private var animated = false
     private var loadTask: Task<Void, Never>?
     private var animation: GIFPlayback?
@@ -115,6 +116,7 @@ final class RasterCanvasView: NSView {
             }
             self.bitmap = first
             self.original = raster.pixels
+            self.scalable = raster.scalable
             self.animated = raster.isAnimatedGIF
             self.displayedEdge = edge
             self.refresh()
@@ -132,6 +134,7 @@ final class RasterCanvasView: NSView {
         url = nil
         bitmap = nil
         original = .zero
+        scalable = false
         animated = false
         dragStart = nil
         lastPublished = nil
@@ -224,7 +227,7 @@ final class RasterCanvasView: NSView {
         guard fitted, rotated.width > 0, rotated.height > 0 else { return fixedScale }
         let x = bounds.width * backing / rotated.width
         let y = bounds.height * backing / rotated.height
-        return max(0.000001, min(1, x, y))
+        return max(0.000001, min(scalable ? 1_000_000 : 1, x, y))
     }
     private var center: CGPoint { CGPoint(x: bounds.midX, y: bounds.midY) }
 
@@ -248,7 +251,8 @@ final class RasterCanvasView: NSView {
         let old = scale
         let p = anchor ?? center
         let fitScale = min(bounds.width * backing / rotated.width, bounds.height * backing / rotated.height)
-        fixedScale = min(32, max(min(0.02, fitScale), target))
+        let ceiling = scalable ? max(32, min(1_000_000, fitScale * 4)) : 32
+        fixedScale = min(ceiling, max(min(0.02, fitScale), target))
         fitted = false
         let ratio = fixedScale / old
         pan.x = (pan.x + center.x - p.x) * ratio + p.x - center.x
@@ -281,7 +285,7 @@ final class RasterCanvasView: NSView {
     private func requestDetail() {
         guard !animated, let url else { return }
         let sourceEdge = max(original.width, original.height)
-        let decodeCap = RasterDecoder.decodeEdge(for: original, requested: RasterDecoder.largestDisplayEdge)
+        let decodeCap = RasterDecoder.decodeEdge(for: original, requested: RasterDecoder.largestDisplayEdge, scalable: scalable)
         let desired = min(CGFloat(decodeCap), sourceEdge * scale)
         let target = desired > CGFloat(displayedEdge)
             ? ImagePipeline.detailEdges.first { CGFloat($0) >= desired } : nil
