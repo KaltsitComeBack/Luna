@@ -161,12 +161,16 @@ final class VideoSession: ObservableObject {
                     return
                 }
                 self.fallbackSeekable = state.seekable
-                if state.duration_ms > 0 { self.duration = Double(state.duration_ms) / 1000 }
+                // @Published also emits for identical values. Keep polling for seeks and
+                // failures, but avoid invalidating the viewer on each idle sample.
+                let duration = Double(state.duration_ms) / 1000
+                if duration > 0, self.duration != duration { self.duration = duration }
                 if revision == self.seekRevision, state.time_ms >= 0 {
                     self.pendingSeek = nil
-                    self.elapsed = Double(state.time_ms) / 1000
+                    let elapsed = Double(state.time_ms) / 1000
+                    if self.elapsed != elapsed { self.elapsed = elapsed }
                 }
-                self.isPlaying = state.playing
+                if self.isPlaying != state.playing { self.isPlaying = state.playing }
                 if state.ready && !self.isReady {
                     self.isReady = true
                     backend.volume(self.volume, muted: self.muted)

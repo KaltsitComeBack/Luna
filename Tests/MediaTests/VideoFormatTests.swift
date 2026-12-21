@@ -1,6 +1,8 @@
 import AppKit
 import AVFoundation
+import Combine
 import MediaToolbox
+import VideoToolbox
 import XCTest
 @testable import LumaView
 
@@ -51,7 +53,9 @@ final class VideoFormatTests: XCTestCase {
                 }
                 let engine = session.fallback == nil ? "AVPlayer" : "VLC"
                 let expectedNative = ["sample-h264.mp4", "isom-avc1-aac.mp4", "isom-hvc1-aac.mp4"].contains(file)
-                if expectedNative { XCTAssertNil(session.fallback, file) }
+                let nativeAV1 = file.hasPrefix("av1-") && file.hasSuffix(".mp4")
+                    && VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)
+                if expectedNative || nativeAV1 { XCTAssertNil(session.fallback, file) }
                 let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
                 let nativeAudio = AudioProbe()
                 if let item = session.item {
@@ -69,6 +73,16 @@ final class VideoFormatTests: XCTestCase {
                 XCTAssertTrue(moving && rendered, file)
                 session.togglePlayback()
                 let paused = await wait { !session.isPlaying }
+                if paused && file == "sample-uppercase.FLV" {
+                    // Allow the final decoder timestamp to settle before checking idle updates.
+                    try await Task.sleep(for: .milliseconds(500))
+                    var updates = 0
+                    let observation = session.objectWillChange.sink { updates += 1 }
+                    try await Task.sleep(for: .seconds(2))
+                    observation.cancel()
+                    print("Paused VLC updates in 2s: \(updates)")
+                    XCTAssertLessThanOrEqual(updates, 1, "A paused session should not repeatedly publish unchanged values")
+                }
                 let target = session.duration * 0.57
                 session.seek(to: target)
                 let sought = await wait {
