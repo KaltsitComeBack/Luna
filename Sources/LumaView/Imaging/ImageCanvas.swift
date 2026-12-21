@@ -284,7 +284,7 @@ final class RasterCanvasView: NSView {
         let decodeCap = RasterDecoder.decodeEdge(for: original, requested: RasterDecoder.largestDisplayEdge)
         let desired = min(CGFloat(decodeCap), sourceEdge * scale)
         let target = desired > CGFloat(displayedEdge)
-            ? [3072, 4096, 6144, 8192].first { CGFloat($0) >= desired } : nil
+            ? ImagePipeline.detailEdges.first { CGFloat($0) >= desired } : nil
         guard pendingEdge != target else { return }
         detailTask?.cancel()
         pendingEdge = target
@@ -292,13 +292,16 @@ final class RasterCanvasView: NSView {
         // At native resolution no further zoom can require a higher tier.
         let delay: Duration = desired >= CGFloat(decodeCap) ? .milliseconds(40) : .milliseconds(100)
         detailTask = Task { [weak self] in
-            do { try await Task.sleep(for: delay) } catch { return }
-            let raster = await ImagePipeline.shared.image(url, edge: edge)
+            var raster = await ImagePipeline.shared.cachedDetail(url, edge: edge)
+            if raster == nil {
+                do { try await Task.sleep(for: delay) } catch { return }
+                raster = await ImagePipeline.shared.image(url, edge: edge)
+            }
             guard !Task.isCancelled, let self, self.url == url, self.pendingEdge == edge else { return }
             self.pendingEdge = nil
             self.detailTask = nil
             guard let higher = raster?.image else { return }
-            self.displayedEdge = edge
+            self.displayedEdge = max(edge, higher.width, higher.height)
             self.bitmap = higher
             self.needsDisplay = true
         }

@@ -135,6 +135,22 @@ final class ImagingTests: XCTestCase {
     }
 
     @MainActor
+    func testZoomReusesLargerDetailUntilAtomicReplacement() async throws {
+        let url = scratchFile()
+        try MediaFixtures.portraitJPEG(at: url, width: 3200, height: 1600)
+        let pipeline = ImagePipeline()
+        let detail = await pipeline.image(url, edge: 4096)
+        let original = try XCTUnwrap(detail?.image)
+        let hit = await pipeline.cachedDetail(url, edge: 3072)
+        XCTAssertTrue(hit?.image === original)
+        let miss = await pipeline.cachedDetail(url, edge: 6144)
+        XCTAssertNil(miss)
+        try Data(contentsOf: url).write(to: url, options: .atomic)
+        let stale = await pipeline.cachedDetail(url, edge: 3072)
+        XCTAssertNil(stale)
+    }
+
+    @MainActor
     func testMemoryPressureEvictsImagesAndThumbnailsWithoutBreakingDisplay() async throws {
         let url = scratchFile()
         try MediaFixtures.portraitJPEG(at: url)

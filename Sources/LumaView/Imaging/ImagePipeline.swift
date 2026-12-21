@@ -249,6 +249,19 @@ final class ImagePipeline {
         }
     }
 
+    static let detailEdges = [3072, 4096, 6144, 8192]
+
+    // Only zoom requests may reuse a larger bitmap. Keep navigation previews small.
+    func cachedDetail(_ url: URL, edge: Int) async -> MediaRaster? {
+        let generation = revision
+        for tier in Self.detailEdges where tier >= edge {
+            guard !Task.isCancelled, revision == generation else { return nil }
+            let request = RasterRequest(url: url, edge: tier, revision: generation)
+            if let hit = await display.cache.cached(request), generation == revision { return hit }
+        }
+        return nil
+    }
+
     func image(_ url: URL, edge: Int) async -> MediaRaster? {
         await display.value(RasterRequest(url: url, edge: edge, revision: revision), foreground: true)
     }
